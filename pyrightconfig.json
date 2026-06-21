@@ -1,0 +1,17 @@
+{
+  "venvPath": ".",
+  "venv": ".venv",
+  "pythonVersion": "3.13",
+  "include": [
+    "midi/components",
+    "main.py"
+  ],
+  "exclude": [
+    "midi/.esphome",
+    ".venv"
+  ],
+  "reportMissingImports": true,
+  "reportMissingModuleSource": false,
+  "typeCheckingMode": "basic",
+  "useLibraryCodeForTypes": true
+}
