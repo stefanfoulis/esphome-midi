@@ -145,6 +145,37 @@ Send path:
 
 ## Implementation Steps
 
+### Phase 0: Skeleton & Test Infrastructure
+
+0. **Create directory structure**
+   - `midi/components/midi/` — component source
+   - `midi/tests/` — GoogleTest unit tests
+   - `midi/test_compile/` — ESPHome compile test YAML
+
+1. **Minimal component skeleton that compiles**
+   - `__init__.py` with bare config schema (just `uart_id`)
+   - `midi_component.h/.cpp` — empty class extending `Component` + `uart::UARTDevice`, with `setup()` and `loop()` stubs
+   - Verify: `uv run esphome compile midi/midi2.yaml` succeeds (uncomment uart + midi sections in midi2.yaml)
+
+2. **Stub `midi_parser.h/.cpp`**
+   - Declare `MidiParser` class and `MidiMessage` struct (header only, empty implementation)
+   - `parse_byte()` method exists but does nothing yet
+
+3. **Stub `midi_output.h/.cpp`**
+   - Declare `encode_control_change()`, `encode_note_on()`, `encode_note_off()` (return empty vectors)
+
+4. **Set up GoogleTest**
+   - `tests/CMakeLists.txt` with FetchContent for GoogleTest
+   - `tests/test_midi_parser.cpp` — one trivial passing test (e.g. `MidiParser` can be instantiated)
+   - `tests/test_midi_output.cpp` — one trivial passing test
+   - Verify: `cd midi/tests && cmake -B build && cmake --build build && cd build && ctest` passes
+
+5. **Set up compile test**
+   - `test_compile/test.esp32-c6-idf.yaml` — minimal config referencing the local component
+   - Verify it compiles
+
+**Exit criteria**: Tests run green (trivial), component compiles on ESP32C6, TDD loop is ready.
+
 ### Phase 1: Minimal Receive-Only (get it compiling and working)
 
 1. **Create component skeleton**
