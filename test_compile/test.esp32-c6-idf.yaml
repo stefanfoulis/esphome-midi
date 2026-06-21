@@ -1,0 +1,29 @@
+# Minimal compile test for the midi component on ESP32C6 / esp-idf.
+# No secrets needed — this is CI/compile-only, never flashed.
+
+esphome:
+  name: midi-test-compile
+  friendly_name: MIDI Test Compile
+
+esp32:
+  variant: esp32c6
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+
+uart:
+  id: midi_uart
+  baud_rate: 31250
+  rx_pin: 7
+  tx_pin: 6
+
+midi:
+  id: midi_bus
+  uart_id: midi_uart

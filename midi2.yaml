@@ -24,20 +24,17 @@ wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
 
-# external_components:
-#   - source:
-#       type: git
-#       url: https://github.com/muxa/esphome-midi
+external_components:
+  - source:
+      type: local
+      path: components
 
-# uart:
-#   baud_rate: 31250
-#   rx_pin: 7
-#   tx_pin: 6
+uart:
+  id: midi_uart
+  baud_rate: 31250
+  rx_pin: 7
+  tx_pin: 6
 
-# midi_in:
-#   - channel: 1
-#     connected:
-#       name: "MIDI Connected"
-#       device_class: connectivity
-#       filters:
-#         - delayed_off: 5s
+midi:
+  id: midi_bus
+  uart_id: midi_uart
