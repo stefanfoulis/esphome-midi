@@ -8,6 +8,39 @@ Build a custom ESPHome external component that:
 - Is **bidirectional**: reads fader/knob/button values from the BFC2000 AND sends values back (to move motorized faders when HA state changes)
 - Exposes controls to Home Assistant as appropriate entity types
 
+## Development Environment
+
+- **ESPHome source checkout**: `<repo>` (version 2026.5.3)
+- **Project directory**: ``
+- **Python tooling**: `uv` (run commands with `uv run`)
+- **Compile command**: `cd <repo> && uv run esphome compile midi/midi2.yaml`
+- **C++ test tooling**: cmake + GoogleTest (fetched via FetchContent)
+- **OS**: Linux
+
+### Current Workspace State
+
+Files that **already exist**:
+- `midi/midi2.yaml` — Device config (uart/midi sections currently commented out, ready to be re-enabled once component exists)
+- `midi/secrets.yaml` — WiFi credentials, API keys
+- `midi/plan.md` — This plan
+
+Files/directories that **need to be created**:
+- `midi/components/midi/` — The custom component (all `.py`, `.h`, `.cpp` files)
+- `midi/tests/` — GoogleTest unit tests + CMakeLists.txt
+- `midi/test_compile/` — ESPHome compile test YAML
+
+### ESPHome Component Conventions
+
+Key patterns the implementation MUST follow:
+- Python codegen uses `async def to_code(config)` (async, not sync)
+- Use `cg.new_Pvariable(config[CONF_ID])` to instantiate C++ objects
+- Platform registration: parent component exposes `register_midi_sensor(sensor)` etc.
+- C++ classes inherit from `Component` and override `setup()`, `loop()`, `dump_config()`
+- UART access: inherit `uart::UARTDevice`, use `available()`, `read_byte()`, `write_byte()`
+- Namespace: `esphome::midi`
+- No `CODEOWNERS` needed for local external components
+- All config keys use snake_case, matching ESPHome `CONF_*` constants where possible
+
 ## Background & Research
 
 ### Existing Components (why none work)
