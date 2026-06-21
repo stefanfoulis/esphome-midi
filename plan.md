@@ -1,0 +1,598 @@
+# Plan: Custom ESPHome MIDI Component (esp-idf, Bidirectional)
+
+## Goal
+
+Build a custom ESPHome external component that:
+- Works on ESP32C6 with the **esp-idf** framework (no Arduino dependency)
+- Communicates with a **Behringer BFC2000** (and other standard MIDI devices) over traditional UART (5-pin DIN, 31250 baud)
+- Is **bidirectional**: reads fader/knob/button values from the BFC2000 AND sends values back (to move motorized faders when HA state changes)
+- Exposes controls to Home Assistant as appropriate entity types
+
+## Background & Research
+
+### Existing Components (why none work)
+
+| Component | Problem |
+|-----------|---------|
+| [muxa/esphome-midi](https://github.com/muxa/esphome-midi) | Arduino-only (ESP32C6 requires esp-idf), receive-only (no midi_out), unmaintained |
+| [bogdanr/esphome-ble-midi](https://github.com/bogdanr/esphome-ble-midi) | BLE transport only (BFC2000 uses 5-pin DIN MIDI), no UART support |
+| [bernikr/esphome-midi](https://github.com/bernikr/esphome-midi) | Fork of muxa, vendors MIDI lib, still Arduino-only and receive-only |
+
+### Useful References
+
+- **[bogdanr/esphome-ble-midi](https://github.com/bogdanr/esphome-ble-midi)** — Best architectural reference. Modern esp-idf component with bidirectional send actions, automation triggers, Home Assistant service calls, profiles, and entity exposure. Our component should follow a similar pattern.
+- **[mprosk/midi-c](https://github.com/mprosk/midi-c)** — Pure C byte-wise MIDI parser for embedded platforms. MIT licensed. No dependencies. Handles running status, channel messages, system messages. Could be vendored directly.
+- **MIDI 1.0 Specification** — The protocol is trivially simple: 31250 baud UART, no flow control. Messages are 1-3 bytes (status + data).
+
+### MIDI Protocol Quick Reference
+
+```
+Baud rate: 31250
+Byte format: 8-N-1
+
+Status bytes (high bit set, 0x80-0xFF):
+  0x8n = Note Off          (+ 2 data bytes: note, velocity)
+  0x9n = Note On           (+ 2 data bytes: note, velocity)
+  0xAn = Poly Aftertouch   (+ 2 data bytes: note, pressure)
+  0xBn = Control Change    (+ 2 data bytes: controller#, value)
+  0xCn = Program Change    (+ 1 data byte: program#)
+  0xDn = Channel Pressure  (+ 1 data byte: pressure)
+  0xEn = Pitch Bend        (+ 2 data bytes: LSB, MSB)
+
+  n = channel (0-15)
+  Data bytes: 0x00-0x7F (high bit clear)
+  Running status: status byte can be omitted if same as previous
+```
+
+### Behringer BFC2000 Specifics
+
+- 8 motorized faders (100mm) — send/receive CC messages (configurable CC numbers)
+- 8 rotary encoders — send CC or relative CC
+- 32 buttons — send Note On/Off or CC
+- Standard MIDI DIN connectors (In + Out)
+- Faders respond to incoming CC messages by moving to the received position
+- Default: faders are CC 1-8 on channel 1 (configurable via the device's setup menu)
+
+## Architecture
+
+### Component Name: `midi`
+
+```
+components/
+└── midi/
+    ├── __init__.py          # Component registration, config schema, code generation
+    ├── midi_component.h     # Main component class (MidiComponent)
+    ├── midi_component.cpp   # Loop: read UART, parse, dispatch; send queue
+    ├── midi_parser.h        # Stateful byte-wise MIDI parser (pure C++, no deps)
+    ├── midi_parser.cpp      # Parser implementation
+    ├── midi_output.h        # MIDI message encoding/sending
+    ├── midi_output.cpp      # Encode and write to UART
+    ├── send_actions.h       # ESPHome automation actions (send_control_change, etc.)
+    ├── number/
+    │   ├── __init__.py      # Number platform (for CC faders/knobs)
+    │   └── midi_number.h    # MidiNumber class
+    ├── sensor/
+    │   ├── __init__.py      # Sensor platform (read-only CC values if needed)
+    │   └── midi_sensor.h    # MidiSensor class
+    └── binary_sensor/
+        ├── __init__.py      # Binary sensor platform (buttons, connection status)
+        └── midi_binary_sensor.h
+```
+
+### Key Design Decisions
+
+1. **No external MIDI library** — The protocol is simple enough (< 200 lines of parser code) that vendoring a library adds complexity without benefit. We write a clean, minimal parser inspired by `mprosk/midi-c` but in C++ style matching ESPHome conventions.
+
+2. **ESPHome `number` platform for faders** — The `number` entity in HA is bidirectional: HA can set a value (which sends CC to the BFC2000), and incoming CC updates the entity state. This is exactly the motorized fader use case.
+
+3. **UART component as transport** — Use ESPHome's built-in `uart` component for the serial transport. It already supports esp-idf and handles the low-level UART driver.
+
+4. **Single component instance per UART** — One `midi:` block per UART bus. Multiple entities (numbers, sensors, binary_sensors) reference the parent midi component.
+
+5. **Automation triggers** — Expose `on_control_change`, `on_note_on`, `on_note_off`, `on_message` triggers for advanced use cases.
+
+6. **Send actions** — Expose `midi.send_control_change`, `midi.send_note_on`, `midi.send_note_off`, `midi.send_program_change` actions for automations.
+
+### Data Flow
+
+```
+┌─────────────┐     MIDI DIN      ┌─────────────┐      HA API       ┌──────────────┐
+│  BFC2000    │ ───── OUT ──────► │   ESP32C6   │ ─────────────────► │Home Assistant│
+│             │ ◄──── IN  ─────── │   (midi)    │ ◄───────────────── │              │
+└─────────────┘                   └─────────────┘                    └──────────────┘
+
+Receive path:
+  UART RX → MidiParser → dispatch by type → update Number/Sensor/BinarySensor entity → HA state update
+
+Send path:
+  HA sets Number entity → MidiNumber::control() → MidiComponent::send_control_change() → encode → UART TX
+  OR
+  ESPHome automation action → MidiComponent::send_*() → encode → UART TX
+```
+
+## Implementation Steps
+
+### Phase 1: Minimal Receive-Only (get it compiling and working)
+
+1. **Create component skeleton**
+   - `__init__.py` with config schema (uart_id, channel)
+   - `midi_component.h/.cpp` extending `Component` + `uart::UARTDevice`
+   - Register as `DEPENDENCIES = ["uart"]`
+
+2. **Implement MIDI parser**
+   - Byte-wise state machine in `midi_parser.h/.cpp`
+   - Handle: running status, channel voice messages (Note On/Off, CC, Program Change, Pitch Bend), system real-time (clock, active sensing)
+   - No SysEx needed initially
+
+3. **Implement `sensor` platform for CC values**
+   - Configure: CC number, MIDI channel
+   - Updates when matching CC received
+   - Exposes raw 0-127 value to HA
+
+4. **Implement `binary_sensor` platform**
+   - Connection status (based on active sensing timeout)
+   - Note on/off as binary sensors (optional)
+
+5. **Test with BFC2000** — move a fader, see the value in HA
+
+### Phase 2: Bidirectional (send MIDI back)
+
+6. **Implement MIDI output**
+   - `midi_output.h/.cpp`: encode status + data bytes, write to UART TX
+   - Methods: `send_control_change(channel, cc, value)`, `send_note_on(...)`, etc.
+
+7. **Implement `number` platform for faders**
+   - ESPHome Number entity (0-127 range, or scaled)
+   - `control()` method sends CC to BFC2000 (moves the motorized fader)
+   - Incoming CC updates the number state (without re-sending — avoid feedback loops)
+   - Key: distinguish between "user moved fader" vs "HA set value" to prevent echo
+
+8. **Implement send actions for automations**
+   - `midi.send_control_change` action
+   - `midi.send_note_on` / `midi.send_note_off` actions
+   - Templatable parameters (channel, cc, value can be lambdas)
+
+9. **Test bidirectional** — change a light brightness in HA → fader moves; move fader → light changes
+
+### Phase 3: Polish & Advanced Features
+
+10. **Automation triggers**
+    - `on_control_change` (with channel/cc filtering)
+    - `on_note_on`, `on_note_off`
+    - `on_message` (raw, for anything not covered)
+
+11. **Value scaling** — option to map 0-127 to 0-100% or custom range
+
+12. **Anti-feedback loop logic** — when HA sets a value, suppress the CC echo that comes back from the BFC2000 for a short window (the BFC2000 echoes back received values)
+
+13. **Multiple channel support** — listen on specific channel or OMNI mode
+
+14. **Documentation & example YAML**
+
+## Example Target YAML
+
+```yaml
+esphome:
+  name: midi2
+  friendly_name: Midi2
+
+esp32:
+  variant: esp32c6
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+logger:
+api:
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+external_components:
+  - source:
+      type: local
+      path: components
+
+uart:
+  id: midi_uart
+  baud_rate: 31250
+  rx_pin: 7
+  tx_pin: 6
+
+midi:
+  id: midi_bus
+  uart_id: midi_uart
+  channel: 1  # or 'all' for OMNI
+
+# Faders as bidirectional number entities
+number:
+  - platform: midi
+    midi_id: midi_bus
+    name: "Fader 1"
+    control_change: 1
+    min_value: 0
+    max_value: 127
+
+  - platform: midi
+    midi_id: midi_bus
+    name: "Fader 2"
+    control_change: 2
+    min_value: 0
+    max_value: 127
+
+# Buttons as binary sensors
+binary_sensor:
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button 1"
+    note: 36  # or control_change: 65
+
+  - platform: midi
+    midi_id: midi_bus
+    name: "MIDI Connected"
+    type: connection
+
+# Read-only CC values as sensors (e.g. for encoders)
+sensor:
+  - platform: midi
+    midi_id: midi_bus
+    name: "Encoder 1"
+    control_change: 16
+```
+
+## File-Level Detail
+
+### `__init__.py` (main component)
+```python
+import esphome.codegen as cg
+import esphome.config_validation as cv
+from esphome.components import uart
+from esphome.const import CONF_ID, CONF_CHANNEL
+
+DEPENDENCIES = ["uart"]
+AUTO_LOAD = ["sensor", "binary_sensor", "number"]
+MULTI_CONF = True
+
+midi_ns = cg.esphome_ns.namespace("midi")
+MidiComponent = midi_ns.class_("MidiComponent", cg.Component, uart.UARTDevice)
+
+CONFIG_SCHEMA = cv.Schema({
+    cv.GenerateID(): cv.declare_id(MidiComponent),
+    cv.Optional(CONF_CHANNEL, default=0): cv.int_range(min=0, max=16),
+    # channel 0 = OMNI (listen to all)
+}).extend(uart.UART_DEVICE_SCHEMA)
+```
+
+### `midi_parser.h` (state machine)
+```cpp
+#pragma once
+#include <cstdint>
+#include <functional>
+
+namespace esphome {
+namespace midi {
+
+enum class MessageType : uint8_t {
+  NOTE_OFF = 0x80,
+  NOTE_ON = 0x90,
+  POLY_AFTERTOUCH = 0xA0,
+  CONTROL_CHANGE = 0xB0,
+  PROGRAM_CHANGE = 0xC0,
+  CHANNEL_PRESSURE = 0xD0,
+  PITCH_BEND = 0xE0,
+  SYSTEM = 0xF0,
+};
+
+struct MidiMessage {
+  MessageType type;
+  uint8_t channel;  // 0-15
+  uint8_t data1;    // note/cc number
+  uint8_t data2;    // velocity/value
+};
+
+class MidiParser {
+ public:
+  using Callback = std::function<void(const MidiMessage &)>;
+  void parse_byte(uint8_t byte, const Callback &cb);
+  void reset();
+ private:
+  uint8_t running_status_{0};
+  uint8_t data_[2]{};
+  uint8_t data_index_{0};
+  uint8_t expected_length_{0};
+};
+
+}  // namespace midi
+}  // namespace esphome
+```
+
+## Testing Strategy (TDD)
+
+We'll use Test-Driven Development: write tests first, then implement until they pass.
+
+### Test Infrastructure
+
+```
+midi/
+├── components/midi/         # The ESPHome component (production code)
+│   ├── __init__.py
+│   ├── midi_parser.h/cpp
+│   ├── midi_output.h/cpp
+│   └── ...
+├── tests/
+│   ├── CMakeLists.txt       # GoogleTest build (host-native)
+│   ├── test_midi_parser.cpp # Parser unit tests
+│   ├── test_midi_output.cpp # Output encoding unit tests
+│   └── README.md            # How to run tests
+├── test_compile/
+│   └── test.esp32-c3-idf.yaml  # ESPHome compile test
+└── midi2.yaml               # Real device config
+```
+
+### Layer 1: C++ Unit Tests (GoogleTest, host-native)
+
+The parser and output encoder are **pure logic** with no platform dependencies.
+They compile and run on the development machine (x86/ARM Linux/Mac).
+
+```cpp
+// tests/test_midi_parser.cpp
+#include "midi_parser.h"
+#include <gtest/gtest.h>
+
+namespace esphome::midi::testing {
+
+TEST(MidiParser, ParsesControlChange) {
+  MidiParser parser;
+  MidiMessage received{};
+  auto cb = [&](const MidiMessage &msg) { received = msg; };
+
+  parser.parse_byte(0xB0, cb);  // CC status, channel 0
+  parser.parse_byte(0x07, cb);  // CC# 7 (volume)
+  parser.parse_byte(0x64, cb);  // value 100
+
+  EXPECT_EQ(received.type, MessageType::CONTROL_CHANGE);
+  EXPECT_EQ(received.channel, 0);
+  EXPECT_EQ(received.data1, 7);
+  EXPECT_EQ(received.data2, 100);
+}
+
+TEST(MidiParser, RunningStatus) {
+  MidiParser parser;
+  std::vector<MidiMessage> messages;
+  auto cb = [&](const MidiMessage &msg) { messages.push_back(msg); };
+
+  parser.parse_byte(0xB0, cb);  // CC status, channel 0
+  parser.parse_byte(0x01, cb);  // CC# 1
+  parser.parse_byte(0x40, cb);  // value 64 → message 1
+  parser.parse_byte(0x02, cb);  // CC# 2 (running status, no new 0xB0)
+  parser.parse_byte(0x7F, cb);  // value 127 → message 2
+
+  ASSERT_EQ(messages.size(), 2);
+  EXPECT_EQ(messages[0].data1, 1);
+  EXPECT_EQ(messages[1].data1, 2);
+  EXPECT_EQ(messages[1].data2, 127);
+}
+
+TEST(MidiParser, NoteOnVelocityZeroIsNoteOff) {
+  MidiParser parser;
+  MidiMessage received{};
+  auto cb = [&](const MidiMessage &msg) { received = msg; };
+
+  parser.parse_byte(0x90, cb);  // Note On, channel 0
+  parser.parse_byte(60, cb);    // note 60 (middle C)
+  parser.parse_byte(0, cb);     // velocity 0 → treat as Note Off
+
+  EXPECT_EQ(received.type, MessageType::NOTE_OFF);
+}
+
+TEST(MidiParser, SystemRealtimeDoesNotResetRunningStatus) {
+  MidiParser parser;
+  std::vector<MidiMessage> messages;
+  auto cb = [&](const MidiMessage &msg) { messages.push_back(msg); };
+
+  parser.parse_byte(0xB0, cb);  // CC status
+  parser.parse_byte(0x01, cb);  // CC# 1
+  parser.parse_byte(0xFE, cb);  // Active Sensing (system realtime, interleaved)
+  parser.parse_byte(0x40, cb);  // value 64 → should still complete the CC
+
+  // Active sensing may or may not emit a message depending on design
+  // But the CC message must complete correctly
+  bool found_cc = false;
+  for (auto &m : messages) {
+    if (m.type == MessageType::CONTROL_CHANGE && m.data1 == 1 && m.data2 == 64) {
+      found_cc = true;
+    }
+  }
+  EXPECT_TRUE(found_cc);
+}
+
+}  // namespace esphome::midi::testing
+```
+
+```cpp
+// tests/test_midi_output.cpp
+#include "midi_output.h"
+#include <gtest/gtest.h>
+
+namespace esphome::midi::testing {
+
+TEST(MidiOutput, EncodesControlChange) {
+  auto bytes = encode_control_change(0, 7, 100);
+  ASSERT_EQ(bytes.size(), 3);
+  EXPECT_EQ(bytes[0], 0xB0);  // CC + channel 0
+  EXPECT_EQ(bytes[1], 7);     // controller number
+  EXPECT_EQ(bytes[2], 100);   // value
+}
+
+TEST(MidiOutput, EncodesNoteOn) {
+  auto bytes = encode_note_on(9, 36, 127);
+  ASSERT_EQ(bytes.size(), 3);
+  EXPECT_EQ(bytes[0], 0x99);  // Note On + channel 9
+  EXPECT_EQ(bytes[1], 36);
+  EXPECT_EQ(bytes[2], 127);
+}
+
+TEST(MidiOutput, ChannelClampedTo15) {
+  auto bytes = encode_control_change(16, 1, 64);  // channel 16 → invalid
+  EXPECT_EQ(bytes[0] & 0x0F, 15);  // clamped to 15
+}
+
+TEST(MidiOutput, ValueClampedTo127) {
+  auto bytes = encode_control_change(0, 1, 200);  // value > 127
+  EXPECT_EQ(bytes[2], 127);  // clamped
+}
+
+}  // namespace esphome::midi::testing
+```
+
+### Layer 2: ESPHome Compile Test
+
+Validates the full component (Python codegen + C++ integration) compiles for the target:
+
+```yaml
+# test_compile/test.esp32-c3-idf.yaml
+esphome:
+  name: test-midi
+  friendly_name: Test MIDI
+
+esp32:
+  variant: esp32c6
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+logger:
+api:
+wifi:
+  ssid: "test"
+  password: "testtest"
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+
+uart:
+  id: midi_uart
+  baud_rate: 31250
+  rx_pin: 7
+  tx_pin: 6
+
+midi:
+  id: midi_bus
+  uart_id: midi_uart
+
+sensor:
+  - platform: midi
+    midi_id: midi_bus
+    name: "Test CC"
+    control_change: 1
+
+number:
+  - platform: midi
+    midi_id: midi_bus
+    name: "Test Fader"
+    control_change: 1
+```
+
+Run with: `uv run esphome compile test_compile/test.esp32-c3-idf.yaml`
+
+### Layer 3: Integration Tests (manual, later)
+
+Using Python `mido` library + USB-MIDI adapter to send/receive known MIDI bytes and verify the ESP32 responds correctly. Deferred until hardware is wired up.
+
+### CMakeLists.txt
+
+```cmake
+cmake_minimum_required(VERSION 3.14)
+project(midi_tests)
+
+set(CMAKE_CXX_STANDARD 17)
+
+# GoogleTest via FetchContent
+include(FetchContent)
+FetchContent_Declare(
+  googletest
+  GIT_REPOSITORY https://github.com/google/googletest.git
+  GIT_TAG v1.14.0
+)
+FetchContent_MakeAvailable(googletest)
+
+enable_testing()
+
+# Component sources (parser + output only — no ESPHome deps)
+add_library(midi_lib
+  ../components/midi/midi_parser.cpp
+  ../components/midi/midi_output.cpp
+)
+target_include_directories(midi_lib PUBLIC ../components/midi)
+
+# Test executable
+add_executable(midi_tests
+  test_midi_parser.cpp
+  test_midi_output.cpp
+)
+target_link_libraries(midi_tests midi_lib GTest::gtest_main)
+
+include(GoogleTest)
+gtest_discover_tests(midi_tests)
+```
+
+### Running Tests
+
+```bash
+cd midi/tests
+cmake -B build
+cmake --build build
+cd build && ctest --output-on-failure
+```
+
+### TDD Workflow
+
+For each piece of functionality:
+
+1. **Write a failing test** that describes the expected behavior
+2. **Run the test** — confirm it fails (red)
+3. **Write minimal code** to make the test pass (green)
+4. **Refactor** if needed, keeping tests green
+5. **Commit** — small, focused commits
+
+### Test Coverage Goals
+
+| Component | Test Type | Coverage Target |
+|-----------|-----------|-----------------|
+| `midi_parser` | Unit (GoogleTest) | All message types, running status, edge cases, malformed input |
+| `midi_output` | Unit (GoogleTest) | All encode functions, value clamping, channel handling |
+| `MidiComponent` | Compile test | Config validates and compiles |
+| `MidiNumber` | Compile test + manual | Bidirectional state, feedback suppression |
+| Full system | Manual integration | End-to-end with BFC2000 |
+
+## Risks & Mitigations
+
+| Risk | Mitigation |
+|------|-----------|
+| Feedback loops (CC echo from BFC2000) | Implement a short suppression window (50-100ms) after sending a value; ignore incoming CC that matches what we just sent |
+| UART buffer overflow at high message rates | ESPHome's loop() runs frequently; process all available bytes each cycle |
+| Running status edge cases | Well-tested parser with unit tests; follow MIDI 1.0 spec strictly |
+| BFC2000 configuration mismatch | Document expected CC assignments; make all CC numbers configurable in YAML |
+
+## Timeline Estimate
+
+- Phase 1 (receive, sensor, compile): First working prototype
+- Phase 2 (bidirectional numbers): Full BFC2000 integration
+- Phase 3 (polish): Production-ready
+
+## Repository Structure
+
+The component will live locally at `midi/components/midi/` and be referenced with:
+```yaml
+external_components:
+  - source:
+      type: local
+      path: components
+```
+
+This allows rapid development. Later it can be moved to a standalone git repo for sharing.
