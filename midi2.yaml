@@ -12,6 +12,7 @@ esp32:
     type: esp-idf
 
 logger:
+  level: VERBOSE
 
 api:
   encryption:
@@ -32,9 +33,38 @@ external_components:
 uart:
   id: midi_uart
   baud_rate: 31250
-  rx_pin: 7
-  tx_pin: 6
+  rx_pin: 17
+  tx_pin: 16
 
 midi:
   id: midi_bus
   uart_id: midi_uart
+  channel: all
+  active_sensing_timeout: 1500
+
+# Faders as CC sensors (Phase 1: read-only; Phase 2 will add number entities)
+sensor:
+  - platform: midi
+    midi_id: midi_bus
+    name: "Fader 1"
+    control_change: 1
+
+  - platform: midi
+    midi_id: midi_bus
+    name: "Fader 2"
+    control_change: 2
+
+binary_sensor:
+  # Connection status based on MIDI active sensing (0xFE every 300ms)
+  - platform: midi
+    midi_id: midi_bus
+    name: "MIDI Connected"
+    type: connection
+    device_class: connectivity
+
+  # BFC2000 button 1 (Note 36 on channel 1)
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button 1"
+    type: note
+    note: 36

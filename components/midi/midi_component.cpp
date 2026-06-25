@@ -1,4 +1,6 @@
 #include "midi_component.h"
+#include "sensor/midi_sensor.h"
+#include "binary_sensor/midi_binary_sensor.h"
 #include "esphome/core/log.h"
 
 namespace esphome::midi {
@@ -7,19 +9,96 @@ static const char *const TAG = "midi";
 
 void MidiComponent::setup() {
   ESP_LOGCONFIG(TAG, "Setting up MIDI component...");
+  this->last_active_sensing_ms_ = millis();
 }
 
 void MidiComponent::loop() {
+  // Check active sensing timeout.
+  if (this->active_sensing_timeout_ms_ > 0) {
+    const uint32_t now = millis();
+    if (this->connected_ && (now - this->last_active_sensing_ms_) > this->active_sensing_timeout_ms_) {
+      ESP_LOGD(TAG, "Active sensing timeout — marking disconnected");
+      this->set_connected_(false);
+    }
+  }
+
   uint8_t byte;
   while (this->available()) {
     this->read_byte(&byte);
-    this->parser_.parse_byte(byte);
+    if (this->parser_.parse_byte(byte)) {
+      this->dispatch_(this->parser_.last_message());
+    }
   }
 }
 
 void MidiComponent::dump_config() {
   ESP_LOGCONFIG(TAG, "MIDI:");
+  if (this->channel_ == 0) {
+    ESP_LOGCONFIG(TAG, "  Channel: OMNI");
+  } else {
+    ESP_LOGCONFIG(TAG, "  Channel: %u", this->channel_);
+  }
+  if (this->active_sensing_timeout_ms_ > 0) {
+    ESP_LOGCONFIG(TAG, "  Active sensing timeout: %ums", this->active_sensing_timeout_ms_);
+  }
   this->check_uart_settings(31250);
+}
+
+void MidiComponent::register_sensor(MidiSensor *sensor) {
+  this->sensors_.push_back(sensor);
+}
+
+void MidiComponent::register_binary_sensor(MidiBinarySensor *binary_sensor) {
+  this->binary_sensors_.push_back(binary_sensor);
+}
+
+bool MidiComponent::channel_matches_(uint8_t msg_channel) const {
+  // channel_ 0 = OMNI; msg_channel is 0-indexed.
+  return this->channel_ == 0 || msg_channel == this->channel_ - 1;
+}
+
+void MidiComponent::set_connected_(bool connected) {
+  if (this->connected_ == connected) {
+    return;
+  }
+  this->connected_ = connected;
+  for (auto *bs : this->binary_sensors_) {
+    bs->on_connection(connected);
+  }
+}
+
+void MidiComponent::dispatch_(const MidiMessage &msg) {
+  // Active sensing — update connection state regardless of channel filter.
+  if (msg.type == MidiMessageType::ACTIVE_SENSING) {
+    this->last_active_sensing_ms_ = millis();
+    if (!this->connected_) {
+      ESP_LOGD(TAG, "Active sensing received — marking connected");
+      this->set_connected_(true);
+    }
+    return;
+  }
+
+  // System real-time (clock, start, stop, continue, reset) — no channel.
+  if (static_cast<uint8_t>(msg.type) >= 0xF8) {
+    return;  // ignore other real-time for now
+  }
+
+  // Channel filter.
+  if (!this->channel_matches_(msg.channel)) {
+    ESP_LOGD(TAG, "Dropping msg type=0x%02X ch=%u (filter ch=%u)",
+             static_cast<uint8_t>(msg.type), msg.channel + 1, this->channel_);
+    return;
+  }
+
+  ESP_LOGD(TAG, "MIDI msg: type=0x%02X ch=%u d1=%u d2=%u",
+           static_cast<uint8_t>(msg.type), msg.channel + 1, msg.data1, msg.data2);
+
+  for (auto *sensor : this->sensors_) {
+    sensor->handle_message(msg);
+  }
+  for (auto *bs : this->binary_sensors_) {
+    bs->handle_message(msg);
+  }
 }
 
 }  // namespace esphome::midi

@@ -178,6 +178,61 @@ Send path:
 
 ### Phase 1: Minimal Receive-Only (get it compiling and working)
 
+## Hardware schema
+
+```
+DIN Pin 4 ──[220Ω]──► 6N138 pin 2 (anode)
+DIN Pin 5 ──[1N4148]──► 6N138 pin 3 (cathode)
+                (diode cathode toward pin 3,
+                 i.e. across the LED, reverse-protect)
+
+6N138 (output side, 3.3V domain):
+  pin 5 = GND
+  pin 6 = VO  ──┬──► ESP32 UART RX (D7 / GPIO17)
+                └──[1kΩ pull-up]──► 3.3V
+  pin 7 = Base ──[10kΩ]──► GND
+                (base-discharge resistor; speeds the slow Darlington.
+                 NEVER tie pin 7 to Vcc — that holds the output
+                 transistor permanently ON, jamming VO low, so no
+                 bytes ever decode. On a 6N138 pin 7 is the output
+                 base, NOT an enable like the 6N137. May also be
+                 left floating / NC.)
+  pin 8 = Vcc = 3.3V
+  pins 1, 4 = NC
+  Add 0.1µF decoupling cap between pin 8 and GND
+```
+
+```
+PC900 — VERIFIED WORKING circuit.
+
+WARNING: these PC900 parts do NOT match the Sharp datasheet pinout.
+The output-side pins were found empirically with a diode-mode pin map
+(LED = ~1.2V pair = anode/cathode; GND = the pin reading ~0.6V to the
+most other pins). Confirm any new batch the same way — the datasheet
+(pin4=Vcc, pin5=Vo, pin6=GND) is WRONG for these.
+
+Empirical pinout (notch up), confirmed by diode test:
+  pin 1 = Anode      (input LED +)
+  pin 2 = Cathode    (input LED -)
+  pin 3 = NC
+  pin 4 = Vo         (open-collector output)
+  pin 5 = GND
+  pin 6 = Vcc = 3.3V
+
+ DIN 4 ──[220Ω]──► PC900 pin 1 (anode)
+ DIN 5 ──────────► PC900 pin 2 (cathode)
+ 1N4148 anti-parallel across pins 1↔2 (band/cathode → pin 1)
+
+ PC900 pin 6 = Vcc = 3.3V   (+ 0.1µF to pin 5, close to chip)
+ PC900 pin 5 = GND
+ PC900 pin 4 = Vo ──┬──► ESP32 RX (D7 / GPIO17)
+                    └──[1kΩ pull-up]──► 3.3V
+```
+
+
+
+## Steps
+
 1. **Create component skeleton**
    - `__init__.py` with config schema (uart_id, channel)
    - `midi_component.h/.cpp` extending `Component` + `uart::UARTDevice`
@@ -263,8 +318,8 @@ external_components:
 uart:
   id: midi_uart
   baud_rate: 31250
-  rx_pin: 7
-  tx_pin: 6
+  rx_pin: 17  # D7 on XIAO ESP32C6 (GPIO17 = UART0 RX)
+  tx_pin: 16  # D6 on XIAO ESP32C6 (GPIO16 = UART0 TX)
 
 midi:
   id: midi_bus
