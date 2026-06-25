@@ -98,9 +98,9 @@ def scheme_bcl() -> list[str]:
         g = (N - 1) // 8 + 1
         p = (N - 1) % 8 + 1
         cc = 50 + 10 * (g - 1) + p
-        lines += [f"$button {N}", f"  .easypar CC {ch} {cc} 0 127 toggleon", "  .default 0"]
+        lines += [f"$button {N}", f"  .easypar CC {ch} {cc} 127 0 toggleon", "  .default 0"]
     for N in range(33, 53):  # button rows 1+2 (33-48) + bottom-right cluster (49-52) -> CC 91-110
-        lines += [f"$button {N}", f"  .easypar CC {ch} {58 + N} 0 127 toggleon", "  .default 0"]
+        lines += [f"$button {N}", f"  .easypar CC {ch} {58 + N} 127 0 toggleon", "  .default 0"]
     lines.append("$end")
     return lines
 
