@@ -8,9 +8,18 @@
 
 namespace esphome::midi {
 
-// Forward declarations — full definitions pulled into midi_component.cpp.
-class MidiSensor;
-class MidiBinarySensor;
+// Entities subscribe through these lightweight interfaces, so the component
+// never includes the platform headers (ESPHome only packages the platform
+// subdirectories that are actually used in the YAML).
+class MidiMessageListener {
+ public:
+  virtual void handle_message(const MidiMessage &msg) = 0;
+};
+
+class MidiConnectionListener {
+ public:
+  virtual void on_connection(bool connected) = 0;
+};
 
 class MidiComponent : public Component, public uart::UARTDevice {
  public:
@@ -29,9 +38,20 @@ class MidiComponent : public Component, public uart::UARTDevice {
   /// when no 0xFE byte arrives within this window.
   void set_active_sensing_timeout(uint32_t ms) { this->active_sensing_timeout_ms_ = ms; }
 
-  // Sub-entity registration.
-  void register_sensor(MidiSensor *sensor);
-  void register_binary_sensor(MidiBinarySensor *binary_sensor);
+  // Sub-entity registration. Platform entities self-register through the
+  // listener interfaces above, keeping this component free of platform types.
+  void register_message_listener(MidiMessageListener *listener) {
+    this->message_listeners_.push_back(listener);
+  }
+  void register_connection_listener(MidiConnectionListener *listener) {
+    this->connection_listeners_.push_back(listener);
+  }
+
+  // MIDI transmission (UART TX). `channel` is 1–16.
+  void send_control_change(uint8_t channel, uint8_t controller, uint8_t value);
+  void send_note_on(uint8_t channel, uint8_t note, uint8_t velocity);
+  void send_note_off(uint8_t channel, uint8_t note, uint8_t velocity);
+  void send_program_change(uint8_t channel, uint8_t program);
 
  protected:
   void dispatch_(const MidiMessage &msg);
@@ -45,8 +65,8 @@ class MidiComponent : public Component, public uart::UARTDevice {
   uint32_t last_active_sensing_ms_{0};
   bool connected_{false};
 
-  std::vector<MidiSensor *> sensors_;
-  std::vector<MidiBinarySensor *> binary_sensors_;
+  std::vector<MidiMessageListener *> message_listeners_;
+  std::vector<MidiConnectionListener *> connection_listeners_;
 };
 
 }  // namespace esphome::midi

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "esphome/components/binary_sensor/binary_sensor.h"
-#include "../midi_parser.h"
+#include "../midi_component.h"
 
 namespace esphome::midi {
 
@@ -17,20 +17,24 @@ enum MidiBinarySensorType : uint8_t {
 ///   active sensing connection state changes.
 /// - NOTE type: true on Note On (velocity > 0), false on Note Off or
 ///   Note On with velocity 0.
-class MidiBinarySensor : public binary_sensor::BinarySensor {
+class MidiBinarySensor : public binary_sensor::BinarySensor, public MidiMessageListener, public MidiConnectionListener {
  public:
   void set_sensor_type(MidiBinarySensorType type) { this->sensor_type_ = type; }
   void set_note(uint8_t note) { this->note_ = note; }
+  void set_channel(uint8_t channel) { this->channel_ = channel; }  // 0 = any
 
   /// Called by MidiComponent when connection state changes.
-  void on_connection(bool connected) {
+  void on_connection(bool connected) override {
     if (this->sensor_type_ == CONNECTION) {
       this->publish_state(connected);
     }
   }
 
-  void handle_message(const MidiMessage &msg) {
+  void handle_message(const MidiMessage &msg) override {
     if (this->sensor_type_ != NOTE) {
+      return;
+    }
+    if (this->channel_ != 0 && msg.channel != this->channel_ - 1) {
       return;
     }
     if (msg.data1 != this->note_) {
@@ -47,6 +51,7 @@ class MidiBinarySensor : public binary_sensor::BinarySensor {
  protected:
   MidiBinarySensorType sensor_type_{CONNECTION};
   uint8_t note_{0};
+  uint8_t channel_{0};  // 0 = any channel
 };
 
 }  // namespace esphome::midi

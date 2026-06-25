@@ -1,6 +1,5 @@
 #include "midi_component.h"
-#include "sensor/midi_sensor.h"
-#include "binary_sensor/midi_binary_sensor.h"
+#include "midi_output.h"
 #include "esphome/core/log.h"
 
 namespace esphome::midi {
@@ -44,12 +43,24 @@ void MidiComponent::dump_config() {
   this->check_uart_settings(31250);
 }
 
-void MidiComponent::register_sensor(MidiSensor *sensor) {
-  this->sensors_.push_back(sensor);
+void MidiComponent::send_control_change(uint8_t channel, uint8_t controller, uint8_t value) {
+  auto bytes = encode_control_change(channel - 1, controller, value);
+  this->write_array(bytes.data(), bytes.size());
 }
 
-void MidiComponent::register_binary_sensor(MidiBinarySensor *binary_sensor) {
-  this->binary_sensors_.push_back(binary_sensor);
+void MidiComponent::send_note_on(uint8_t channel, uint8_t note, uint8_t velocity) {
+  auto bytes = encode_note_on(channel - 1, note, velocity);
+  this->write_array(bytes.data(), bytes.size());
+}
+
+void MidiComponent::send_note_off(uint8_t channel, uint8_t note, uint8_t velocity) {
+  auto bytes = encode_note_off(channel - 1, note, velocity);
+  this->write_array(bytes.data(), bytes.size());
+}
+
+void MidiComponent::send_program_change(uint8_t channel, uint8_t program) {
+  auto bytes = encode_program_change(channel - 1, program);
+  this->write_array(bytes.data(), bytes.size());
 }
 
 bool MidiComponent::channel_matches_(uint8_t msg_channel) const {
@@ -62,8 +73,8 @@ void MidiComponent::set_connected_(bool connected) {
     return;
   }
   this->connected_ = connected;
-  for (auto *bs : this->binary_sensors_) {
-    bs->on_connection(connected);
+  for (auto *listener : this->connection_listeners_) {
+    listener->on_connection(connected);
   }
 }
 
@@ -93,11 +104,8 @@ void MidiComponent::dispatch_(const MidiMessage &msg) {
   ESP_LOGD(TAG, "MIDI msg: type=0x%02X ch=%u d1=%u d2=%u",
            static_cast<uint8_t>(msg.type), msg.channel + 1, msg.data1, msg.data2);
 
-  for (auto *sensor : this->sensors_) {
-    sensor->handle_message(msg);
-  }
-  for (auto *bs : this->binary_sensors_) {
-    bs->handle_message(msg);
+  for (auto *listener : this->message_listeners_) {
+    listener->handle_message(msg);
   }
 }
 

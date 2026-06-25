@@ -1,7 +1,7 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import binary_sensor
-from esphome.const import CONF_ID, CONF_TYPE
+from esphome.const import CONF_CHANNEL, CONF_ID, CONF_TYPE
 
 from .. import midi_ns, MidiComponent, CONF_MIDI_ID
 CONF_NOTE = "note"
@@ -34,6 +34,7 @@ CONFIG_SCHEMA = cv.All(
                 MIDI_BINARY_SENSOR_TYPES, lower=True
             ),
             cv.Optional(CONF_NOTE): cv.int_range(min=0, max=127),
+            cv.Optional(CONF_CHANNEL): cv.int_range(min=1, max=16),
         }
     ),
     validate_binary_sensor,
@@ -47,4 +48,7 @@ async def to_code(config):
     cg.add(var.set_sensor_type(config[CONF_TYPE]))
     if CONF_NOTE in config:
         cg.add(var.set_note(config[CONF_NOTE]))
-    cg.add(paren.register_binary_sensor(var))
+    if CONF_CHANNEL in config:
+        cg.add(var.set_channel(config[CONF_CHANNEL]))
+    cg.add(paren.register_message_listener(var))
+    cg.add(paren.register_connection_listener(var))
