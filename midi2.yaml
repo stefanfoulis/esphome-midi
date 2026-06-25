@@ -42,29 +42,73 @@ midi:
   channel: all
   active_sensing_timeout: 1500
 
-# Faders as CC sensors (Phase 1: read-only; Phase 2 will add number entities)
-sensor:
+# Preset 1 sliders as BIDIRECTIONAL number entities.
+# Captured map: sliders 1-8 send/receive CC 81-88 on channel 3.
+# HA writes are sent back to the device, moving the motor faders.
+number:
   - platform: midi
     midi_id: midi_bus
     name: "Fader 1"
-    control_change: 1
-
+    control_change: 81
+    channel: 3
   - platform: midi
     midi_id: midi_bus
     name: "Fader 2"
-    control_change: 2
+    control_change: 82
+    channel: 3
+  - platform: midi
+    midi_id: midi_bus
+    name: "Fader 3"
+    control_change: 83
+    channel: 3
+  - platform: midi
+    midi_id: midi_bus
+    name: "Fader 4"
+    control_change: 84
+    channel: 3
+  - platform: midi
+    midi_id: midi_bus
+    name: "Fader 5"
+    control_change: 85
+    channel: 3
+  - platform: midi
+    midi_id: midi_bus
+    name: "Fader 6"
+    control_change: 86
+    channel: 3
+  - platform: midi
+    midi_id: midi_bus
+    name: "Fader 7"
+    control_change: 87
+    channel: 3
+  - platform: midi
+    midi_id: midi_bus
+    name: "Fader 8"
+    control_change: 88
+    channel: 3
+
+  # Encoders/knobs: set each encoder to ABSOLUTE mode in your device preset,
+  # then add one entry per knob with its CC + channel, e.g.:
+  # - platform: midi
+  #   midi_id: midi_bus
+  #   name: "Knob 1"
+  #   control_change: 1
+  #   channel: 1
 
 binary_sensor:
-  # Connection status based on MIDI active sensing (0xFE every 300ms)
+  # Connection status based on MIDI active sensing (0xFE every ~300ms)
   - platform: midi
     midi_id: midi_bus
     name: "MIDI Connected"
     type: connection
     device_class: connectivity
 
-  # BFC2000 button 1 (Note 36 on channel 1)
+  # Buttons: the factory S-4 preset sends Program Change for buttons, which
+  # this 'note' type will NOT match. Reprogram buttons to send Note On/Off,
+  # then set note + channel here.
   - platform: midi
     midi_id: midi_bus
     name: "Button 1"
     type: note
     note: 36
+    channel: 1
