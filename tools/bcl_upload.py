@@ -93,7 +93,7 @@ def scheme_bcl() -> list[str]:
         g = (N - 1) // 8 + 1
         e = (N - 1) % 8 + 1
         cc = 10 * g + e
-        lines += [f"$encoder {N}", f"  .easypar CC {ch} {cc} 0 127 absolute", "  .showvalue on", "  .mode 1dot"]
+        lines += [f"$encoder {N}", f"  .easypar CC {ch} {cc} 0 127 absolute", "  .showvalue on", "  .mode bar/off"]
     for N in range(1, 33):
         g = (N - 1) // 8 + 1
         p = (N - 1) % 8 + 1
