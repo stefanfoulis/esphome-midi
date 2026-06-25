@@ -42,73 +42,525 @@ midi:
   channel: all
   active_sensing_timeout: 1500
 
-# Preset 1 sliders as BIDIRECTIONAL number entities.
-# Captured map: sliders 1-8 send/receive CC 81-88 on channel 3.
-# HA writes are sent back to the device, moving the motor faders.
+# Faders + encoders -> BIDIRECTIONAL number entities (channel 1).
 number:
   - platform: midi
     midi_id: midi_bus
     name: "Fader 1"
-    control_change: 81
-    channel: 3
+    control_change: 1
+    channel: 1
   - platform: midi
     midi_id: midi_bus
     name: "Fader 2"
-    control_change: 82
-    channel: 3
+    control_change: 2
+    channel: 1
   - platform: midi
     midi_id: midi_bus
     name: "Fader 3"
-    control_change: 83
-    channel: 3
+    control_change: 3
+    channel: 1
   - platform: midi
     midi_id: midi_bus
     name: "Fader 4"
-    control_change: 84
-    channel: 3
+    control_change: 4
+    channel: 1
   - platform: midi
     midi_id: midi_bus
     name: "Fader 5"
-    control_change: 85
-    channel: 3
+    control_change: 5
+    channel: 1
   - platform: midi
     midi_id: midi_bus
     name: "Fader 6"
-    control_change: 86
-    channel: 3
+    control_change: 6
+    channel: 1
   - platform: midi
     midi_id: midi_bus
     name: "Fader 7"
-    control_change: 87
-    channel: 3
+    control_change: 7
+    channel: 1
   - platform: midi
     midi_id: midi_bus
     name: "Fader 8"
-    control_change: 88
-    channel: 3
+    control_change: 8
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G1.1"
+    control_change: 11
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G1.2"
+    control_change: 12
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G1.3"
+    control_change: 13
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G1.4"
+    control_change: 14
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G1.5"
+    control_change: 15
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G1.6"
+    control_change: 16
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G1.7"
+    control_change: 17
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G1.8"
+    control_change: 18
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G2.1"
+    control_change: 21
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G2.2"
+    control_change: 22
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G2.3"
+    control_change: 23
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G2.4"
+    control_change: 24
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G2.5"
+    control_change: 25
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G2.6"
+    control_change: 26
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G2.7"
+    control_change: 27
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G2.8"
+    control_change: 28
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G3.1"
+    control_change: 31
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G3.2"
+    control_change: 32
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G3.3"
+    control_change: 33
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G3.4"
+    control_change: 34
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G3.5"
+    control_change: 35
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G3.6"
+    control_change: 36
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G3.7"
+    control_change: 37
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G3.8"
+    control_change: 38
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G4.1"
+    control_change: 41
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G4.2"
+    control_change: 42
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G4.3"
+    control_change: 43
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G4.4"
+    control_change: 44
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G4.5"
+    control_change: 45
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G4.6"
+    control_change: 46
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G4.7"
+    control_change: 47
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Knob G4.8"
+    control_change: 48
+    channel: 1
 
-  # Encoders/knobs: set each encoder to ABSOLUTE mode in your device preset,
-  # then add one entry per knob with its CC + channel, e.g.:
-  # - platform: midi
-  #   midi_id: midi_bus
-  #   name: "Knob 1"
-  #   control_change: 1
-  #   channel: 1
-
+# Pushes (CC 51-88) + button rows (91-106) + cluster (107-110) -> toggle buttons.
 binary_sensor:
-  # Connection status based on MIDI active sensing (0xFE every ~300ms)
   - platform: midi
     midi_id: midi_bus
     name: "MIDI Connected"
     type: connection
     device_class: connectivity
-
-  # Buttons: the factory S-4 preset sends Program Change for buttons, which
-  # this 'note' type will NOT match. Reprogram buttons to send Note On/Off,
-  # then set note + channel here.
   - platform: midi
     midi_id: midi_bus
-    name: "Button 1"
-    type: note
-    note: 36
+    name: "Push G1.1"
+    type: control_change
+    control_change: 51
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G1.2"
+    type: control_change
+    control_change: 52
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G1.3"
+    type: control_change
+    control_change: 53
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G1.4"
+    type: control_change
+    control_change: 54
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G1.5"
+    type: control_change
+    control_change: 55
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G1.6"
+    type: control_change
+    control_change: 56
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G1.7"
+    type: control_change
+    control_change: 57
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G1.8"
+    type: control_change
+    control_change: 58
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G2.1"
+    type: control_change
+    control_change: 61
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G2.2"
+    type: control_change
+    control_change: 62
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G2.3"
+    type: control_change
+    control_change: 63
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G2.4"
+    type: control_change
+    control_change: 64
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G2.5"
+    type: control_change
+    control_change: 65
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G2.6"
+    type: control_change
+    control_change: 66
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G2.7"
+    type: control_change
+    control_change: 67
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G2.8"
+    type: control_change
+    control_change: 68
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G3.1"
+    type: control_change
+    control_change: 71
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G3.2"
+    type: control_change
+    control_change: 72
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G3.3"
+    type: control_change
+    control_change: 73
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G3.4"
+    type: control_change
+    control_change: 74
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G3.5"
+    type: control_change
+    control_change: 75
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G3.6"
+    type: control_change
+    control_change: 76
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G3.7"
+    type: control_change
+    control_change: 77
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G3.8"
+    type: control_change
+    control_change: 78
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G4.1"
+    type: control_change
+    control_change: 81
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G4.2"
+    type: control_change
+    control_change: 82
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G4.3"
+    type: control_change
+    control_change: 83
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G4.4"
+    type: control_change
+    control_change: 84
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G4.5"
+    type: control_change
+    control_change: 85
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G4.6"
+    type: control_change
+    control_change: 86
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G4.7"
+    type: control_change
+    control_change: 87
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Push G4.8"
+    type: control_change
+    control_change: 88
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R1.1"
+    type: control_change
+    control_change: 91
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R1.2"
+    type: control_change
+    control_change: 92
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R1.3"
+    type: control_change
+    control_change: 93
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R1.4"
+    type: control_change
+    control_change: 94
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R1.5"
+    type: control_change
+    control_change: 95
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R1.6"
+    type: control_change
+    control_change: 96
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R1.7"
+    type: control_change
+    control_change: 97
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R1.8"
+    type: control_change
+    control_change: 98
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R2.1"
+    type: control_change
+    control_change: 99
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R2.2"
+    type: control_change
+    control_change: 100
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R2.3"
+    type: control_change
+    control_change: 101
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R2.4"
+    type: control_change
+    control_change: 102
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R2.5"
+    type: control_change
+    control_change: 103
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R2.6"
+    type: control_change
+    control_change: 104
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R2.7"
+    type: control_change
+    control_change: 105
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R2.8"
+    type: control_change
+    control_change: 106
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button C1"
+    type: control_change
+    control_change: 107
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button C2"
+    type: control_change
+    control_change: 108
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button C3"
+    type: control_change
+    control_change: 109
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button C4"
+    type: control_change
+    control_change: 110
     channel: 1

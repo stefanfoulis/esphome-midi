@@ -9,6 +9,7 @@ namespace esphome::midi {
 enum MidiBinarySensorType : uint8_t {
   CONNECTION = 0,  // tracks active sensing timeout
   NOTE = 1,        // note on/off → true/false
+  CONTROL_CHANGE = 2,  // CC matching cc_; value >= 64 -> on
 };
 
 /// ESPHome binary sensor driven by MIDI events.
@@ -17,10 +18,13 @@ enum MidiBinarySensorType : uint8_t {
 ///   active sensing connection state changes.
 /// - NOTE type: true on Note On (velocity > 0), false on Note Off or
 ///   Note On with velocity 0.
+/// - CONTROL_CHANGE type: true when the matching CC's value >= 64 (handles a
+///   momentary 127/0 button such as an encoder push).
 class MidiBinarySensor : public binary_sensor::BinarySensor, public MidiMessageListener, public MidiConnectionListener {
  public:
   void set_sensor_type(MidiBinarySensorType type) { this->sensor_type_ = type; }
   void set_note(uint8_t note) { this->note_ = note; }
+  void set_control_change(uint8_t cc) { this->cc_ = cc; }
   void set_channel(uint8_t channel) { this->channel_ = channel; }  // 0 = any
 
   /// Called by MidiComponent when connection state changes.
@@ -31,26 +35,30 @@ class MidiBinarySensor : public binary_sensor::BinarySensor, public MidiMessageL
   }
 
   void handle_message(const MidiMessage &msg) override {
-    if (this->sensor_type_ != NOTE) {
-      return;
-    }
     if (this->channel_ != 0 && msg.channel != this->channel_ - 1) {
       return;
     }
-    if (msg.data1 != this->note_) {
-      return;
-    }
-    if (msg.type == MidiMessageType::NOTE_ON) {
-      // Note On with velocity 0 is equivalent to Note Off per MIDI spec.
-      this->publish_state(msg.data2 > 0);
-    } else if (msg.type == MidiMessageType::NOTE_OFF) {
-      this->publish_state(false);
+    if (this->sensor_type_ == NOTE) {
+      if (msg.data1 != this->note_) {
+        return;
+      }
+      if (msg.type == MidiMessageType::NOTE_ON) {
+        // Note On with velocity 0 is equivalent to Note Off per MIDI spec.
+        this->publish_state(msg.data2 > 0);
+      } else if (msg.type == MidiMessageType::NOTE_OFF) {
+        this->publish_state(false);
+      }
+    } else if (this->sensor_type_ == CONTROL_CHANGE) {
+      if (msg.type == MidiMessageType::CONTROL_CHANGE && msg.data1 == this->cc_) {
+        this->publish_state(msg.data2 >= 64);
+      }
     }
   }
 
  protected:
   MidiBinarySensorType sensor_type_{CONNECTION};
   uint8_t note_{0};
+  uint8_t cc_{0};
   uint8_t channel_{0};  // 0 = any channel
 };
 
