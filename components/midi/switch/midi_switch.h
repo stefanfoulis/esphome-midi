@@ -24,6 +24,12 @@ class MidiSwitch : public switch_::Switch, public MidiMessageListener {
     }
   }
 
+  void resend_state() override {
+    if (this->parent_ != nullptr) {
+      this->parent_->send_control_change(this->channel_, this->cc_, this->state ? 127 : 0);
+    }
+  }
+
  protected:
   // Defined in midi_switch.cpp where MidiComponent is a complete type.
   void write_state(bool state) override;

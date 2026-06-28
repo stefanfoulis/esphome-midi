@@ -63,6 +63,13 @@ void MidiComponent::send_program_change(uint8_t channel, uint8_t program) {
   this->write_array(bytes.data(), bytes.size());
 }
 
+void MidiComponent::resync() {
+  // Re-emit every output entity's current value; input-only listeners no-op.
+  for (auto *listener : this->message_listeners_) {
+    listener->resend_state();
+  }
+}
+
 bool MidiComponent::channel_matches_(uint8_t msg_channel) const {
   // channel_ 0 = OMNI; msg_channel is 0-indexed.
   return this->channel_ == 0 || msg_channel == this->channel_ - 1;

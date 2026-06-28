@@ -245,14 +245,6 @@ number:
     control_change: 48
     channel: 1
 
-# Connection status only.
-binary_sensor:
-  - platform: midi
-    midi_id: midi_bus
-    name: "MIDI Connected"
-    type: connection
-    device_class: connectivity
-
 # All buttons -> BIDIRECTIONAL switches (HA can toggle them + drive the LED).
 # Encoder pushes CC 51-88, button rows CC 91-106, cluster CC 107-110.
 switch:
@@ -516,3 +508,11 @@ switch:
     name: "Button C4"
     control_change: 110
     channel: 1
+
+# Manual resync: force-push every control's current value to the device.
+# Use after the Behringer is power-cycled while the ESP stayed up.
+button:
+  - platform: template
+    name: "Resync Surface"
+    on_press:
+      - lambda: "id(midi_bus)->resync();"

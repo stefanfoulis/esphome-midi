@@ -14,6 +14,9 @@ namespace esphome::midi {
 class MidiMessageListener {
  public:
   virtual void handle_message(const MidiMessage &msg) = 0;
+  // Re-transmit the entity's current value to the device. Output entities
+  // (number/switch) override this; input-only entities keep the no-op.
+  virtual void resend_state() {}
 };
 
 class MidiConnectionListener {
@@ -52,6 +55,10 @@ class MidiComponent : public Component, public uart::UARTDevice {
   void send_note_on(uint8_t channel, uint8_t note, uint8_t velocity);
   void send_note_off(uint8_t channel, uint8_t note, uint8_t velocity);
   void send_program_change(uint8_t channel, uint8_t program);
+
+  // Force-push every output entity's current value to the device — manual
+  // resync after the device was power-cycled out from under us.
+  void resync();
 
  protected:
   void dispatch_(const MidiMessage &msg);

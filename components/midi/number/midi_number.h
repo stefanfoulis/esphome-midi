@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include "esphome/components/number/number.h"
 #include "../midi_component.h"
 
@@ -22,6 +23,12 @@ class MidiNumber : public number::Number, public MidiMessageListener {
     if (msg.type == MidiMessageType::CONTROL_CHANGE && msg.data1 == this->cc_ &&
         msg.channel == this->channel_ - 1) {
       this->publish_state(this->from_midi_(msg.data2));
+    }
+  }
+
+  void resend_state() override {
+    if (this->parent_ != nullptr && !std::isnan(this->state)) {
+      this->parent_->send_control_change(this->channel_, this->cc_, this->to_midi_(this->state));
     }
   }
 
