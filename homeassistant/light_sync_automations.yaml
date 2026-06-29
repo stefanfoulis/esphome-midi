@@ -1,0 +1,122 @@
+# MIDI surface <-> light bidirectional sync (the design currently live in HA).
+#
+# Two automations per light, split by direction. The light is the single source
+# of truth; the knob commands it, and EXTERNAL light changes mirror onto the knob.
+#
+# WHY TWO AUTOMATIONS (not one, and not a blueprint):
+#   A knob turn emits a dense CC stream. With both directions in ONE automation,
+#   a light-change event cancels the in-flight knob run and the latest value is
+#   lost. Splitting by trigger keeps the knob->light path immune to light events.
+#   (A HA blueprint defines a single automation, so it cannot express the split.)
+#
+# WHY THROTTLE (A):
+#   The light is itself an ESPHome device; a brightness command per CC floods it
+#   faster than it can process and it stalls. A throttles to ~1 command / 100ms
+#   with leading + trailing edges: immediate feedback on first move, ~10 live
+#   updates/sec while turning, and the final settled position always emitted.
+#   Implemented as mode:single + a repeat loop that polls the knob every 100ms
+#   and exits one window after it stops changing (repeat.index cap = safety).
+#   transition:0 makes each command snap instead of the ESPHome light's ~1s fade.
+#   100ms (~10/sec) was validated on this light without stalling; 200ms is the
+#   conservative fallback if a different/slower light stalls.
+#
+#   NOTE on layering: the throttle lives in HA (next to the light command), NOT
+#   in the MIDI ESP. The safe rate is a property of the *light*, not the knob;
+#   throttling at the ESP would couple every consumer of the knob (slider,
+#   history, other automations) to one light's limit and drop the slider's
+#   fidelity. Keep the number high-fidelity; rate-limit per-light here.
+#
+# WHY THE MIRROR IS GATED (B):
+#   With live mid-turn updates, B would see the (lagging) light and write a stale
+#   value back onto the knob you're actively turning. So B is gated on
+#   context.parent_id is none -> it mirrors only EXTERNAL light changes (HA UI,
+#   the lamp, schedules), never A's own knob-driven changes. This also keeps the
+#   LED ring correct. CAVEAT: the gate also means *other* automations' light
+#   changes won't mirror; for multi-surface cross-mirroring, replace the gate
+#   with per-surface suppression (e.g. an input_boolean "knob_driving" mutex).
+#
+# Loop safety: A acts only on parentless (device/user) knob moves; B's writes
+# carry a parent so A ignores them. With the throttle+gate, B does not fire
+# during a turn, so there is no mirror interference. Scaling 0..127 <-> 0..255
+# round-trips exactly.
+#
+# Multi-surface: A's loop polls a single knob_entity. For multiple surfaces
+# driving one light, give each surface its own copy of A. Multi-light: duplicate
+# the pair per light.
+
+# ---- A: knob -> light (throttled ~1/100ms, leading + trailing) ----
+- id: midi_surface_to_office_light
+  alias: "MIDI Surface -> Office Ceiling Light"
+  mode: single
+  max_exceeded: silent
+  variables:
+    light_entity: light.office_ceiling_2_office_ceiling_light
+    knob_entity: number.stefans_bedroom_midi2_knob_g1_1
+  triggers:
+    - trigger: state
+      entity_id:
+        - number.stefans_bedroom_midi2_knob_g1_1
+      id: knob
+  conditions:
+    # Only act on physical/UI moves; ignore B's mirror writes (they have a parent).
+    - "{{ trigger.to_state is not none and trigger.to_state.context.parent_id is none }}"
+    - "{{ trigger.to_state.state not in ['unknown', 'unavailable'] }}"
+  actions:
+    - repeat:
+        sequence:
+          - variables:
+              knob_now: "{{ states(knob_entity) | float(0) | round(0) | int }}"
+              target_bri: "{{ (states(knob_entity) | float(0) * 255 / 127) | round(0) | int }}"
+          - choose:
+              - conditions: "{{ target_bri == 0 }}"
+                sequence:
+                  - action: light.turn_off
+                    target:
+                      entity_id: light.office_ceiling_2_office_ceiling_light
+                    data:
+                      transition: 0
+            default:
+              - action: light.turn_on
+                target:
+                  entity_id: light.office_ceiling_2_office_ceiling_light
+                data:
+                  brightness: "{{ target_bri }}"
+                  transition: 0
+          - delay:
+              milliseconds: 100
+        # Exit one window after the knob stops changing (safety cap ~120s @ 100ms).
+        until:
+          - "{{ (states(knob_entity) | float(0) | round(0) | int) == knob_now or repeat.index >= 1200 }}"
+
+# ---- B: light -> knob(s), EXTERNAL changes only ----
+- id: midi_office_light_to_surfaces
+  alias: "Office Ceiling Light -> MIDI Surfaces"
+  mode: restart
+  variables:
+    light_entity: light.office_ceiling_2_office_ceiling_light
+    knob_entities:
+      - number.stefans_bedroom_midi2_knob_g1_1
+      # - number.stefans_bedroom_midi1_knob_g1_1     # add more surfaces here
+  triggers:
+    - trigger: state
+      entity_id: light.office_ceiling_2_office_ceiling_light
+      id: light
+  conditions:
+    # Mirror only external light changes; A's own knob-driven changes have a parent.
+    - "{{ trigger.to_state is not none and trigger.to_state.context.parent_id is none }}"
+  actions:
+    - variables:
+        is_on: "{{ is_state(light_entity, 'on') }}"
+        bri: "{{ state_attr(light_entity, 'brightness') | int(0) }}"
+        target_knob: "{{ 0 if not is_on else (bri * 127 / 255) | round(0) | int }}"
+    - repeat:
+        for_each: "{{ knob_entities }}"
+        sequence:
+          - if:
+              - "{{ (states(repeat.item) | float(-1)) | round(0) | int != target_knob }}"
+            then:
+              - action: number.set_value
+                target:
+                  entity_id: "{{ repeat.item }}"
+                data:
+                  value: "{{ target_knob }}"
