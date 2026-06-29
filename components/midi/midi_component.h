@@ -17,6 +17,11 @@ class MidiMessageListener {
   // Re-transmit the entity's current value to the device. Output entities
   // (number/switch) override this; input-only entities keep the no-op.
   virtual void resend_state() {}
+  // Publish-rate throttle: the parent sets the interval and ticks each loop so
+  // entities can flush a held (trailing/resting) value. Input entities that
+  // throttle override these; others keep the no-ops.
+  virtual void set_publish_throttle(uint32_t interval_ms) {}
+  virtual void loop_publish(uint32_t now_ms) {}
 };
 
 class MidiConnectionListener {
@@ -40,6 +45,11 @@ class MidiComponent : public Component, public uart::UARTDevice {
   /// active_sensing_timeout_ms: 0 = disabled; otherwise mark disconnected
   /// when no 0xFE byte arrives within this window.
   void set_active_sensing_timeout(uint32_t ms) { this->active_sensing_timeout_ms_ = ms; }
+
+  /// publish_throttle_ms: 0 = publish every device update; otherwise rate-limit
+  /// each entity's device-driven publishes to one per this window, with a
+  /// trailing publish of the resting value. Propagated to entities in setup().
+  void set_publish_throttle(uint32_t interval_ms) { this->publish_throttle_ms_ = interval_ms; }
 
   // Sub-entity registration. Platform entities self-register through the
   // listener interfaces above, keeping this component free of platform types.
@@ -71,6 +81,7 @@ class MidiComponent : public Component, public uart::UARTDevice {
   uint32_t active_sensing_timeout_ms_{0};
   uint32_t last_active_sensing_ms_{0};
   bool connected_{false};
+  uint32_t publish_throttle_ms_{50};
 
   std::vector<MidiMessageListener *> message_listeners_;
   std::vector<MidiConnectionListener *> connection_listeners_;

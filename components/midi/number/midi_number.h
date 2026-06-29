@@ -3,6 +3,7 @@
 #include <cmath>
 #include "esphome/components/number/number.h"
 #include "../midi_component.h"
+#include "../publish_throttle.h"
 
 namespace esphome::midi {
 
@@ -22,7 +23,7 @@ class MidiNumber : public number::Number, public MidiMessageListener {
   void handle_message(const MidiMessage &msg) override {
     if (msg.type == MidiMessageType::CONTROL_CHANGE && msg.data1 == this->cc_ &&
         msg.channel == this->channel_ - 1) {
-      this->publish_state(this->from_midi_(msg.data2));
+      this->throttle_.submit(this->from_midi_(msg.data2));
     }
   }
 
@@ -30,6 +31,13 @@ class MidiNumber : public number::Number, public MidiMessageListener {
     if (this->parent_ != nullptr && !std::isnan(this->state)) {
       this->parent_->send_control_change(this->channel_, this->cc_, this->to_midi_(this->state));
     }
+  }
+
+  void set_publish_throttle(uint32_t interval_ms) override { this->throttle_.set_interval(interval_ms); }
+  void loop_publish(uint32_t now_ms) override {
+    float out;
+    if (this->throttle_.tick(now_ms, out))
+      this->publish_state(out);
   }
 
  protected:
@@ -58,6 +66,7 @@ class MidiNumber : public number::Number, public MidiMessageListener {
   MidiComponent *parent_{nullptr};
   uint8_t cc_{0};
   uint8_t channel_{1};  // 1-16
+  PublishThrottle<float> throttle_;
 };
 
 }  // namespace esphome::midi

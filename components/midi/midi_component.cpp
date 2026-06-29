@@ -9,12 +9,14 @@ static const char *const TAG = "midi";
 void MidiComponent::setup() {
   ESP_LOGCONFIG(TAG, "Setting up MIDI component...");
   this->last_active_sensing_ms_ = millis();
+  for (auto *listener : this->message_listeners_)
+    listener->set_publish_throttle(this->publish_throttle_ms_);
 }
 
 void MidiComponent::loop() {
+  const uint32_t now = millis();
   // Check active sensing timeout.
   if (this->active_sensing_timeout_ms_ > 0) {
-    const uint32_t now = millis();
     if (this->connected_ && (now - this->last_active_sensing_ms_) > this->active_sensing_timeout_ms_) {
       ESP_LOGD(TAG, "Active sensing timeout — marking disconnected");
       this->set_connected_(false);
@@ -28,6 +30,10 @@ void MidiComponent::loop() {
       this->dispatch_(this->parser_.last_message());
     }
   }
+
+  // Flush throttled (trailing/resting) publishes for every entity.
+  for (auto *listener : this->message_listeners_)
+    listener->loop_publish(now);
 }
 
 void MidiComponent::dump_config() {

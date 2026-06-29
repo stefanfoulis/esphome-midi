@@ -41,6 +41,9 @@ midi:
   uart_id: midi_uart
   channel: all
   active_sensing_timeout: 1500
+  # Rate-limit device->HA state publishes to one per window (with a trailing
+  # publish of the resting value). Default 50ms; set 0 to disable.
+  publish_throttle: 50ms
 
 # Faders + encoders -> BIDIRECTIONAL number entities (channel 1).
 number:

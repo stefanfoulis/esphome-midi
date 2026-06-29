@@ -11,6 +11,7 @@ MidiComponent = midi_ns.class_("MidiComponent", cg.Component, uart.UARTDevice)
 
 CONF_MIDI_ID = "midi_id"
 CONF_ACTIVE_SENSING_TIMEOUT = "active_sensing_timeout"
+CONF_PUBLISH_THROTTLE = "publish_throttle"
 
 
 def validate_channel(value):
@@ -28,6 +29,9 @@ CONFIG_SCHEMA = (
             cv.GenerateID(uart.CONF_UART_ID): cv.use_id(uart.UARTComponent),
             cv.Optional(CONF_CHANNEL, default="all"): validate_channel,
             cv.Optional(CONF_ACTIVE_SENSING_TIMEOUT, default=0): cv.positive_int,
+            cv.Optional(
+                CONF_PUBLISH_THROTTLE, default="50ms"
+            ): cv.positive_time_period_milliseconds,
         }
     )
     .extend(cv.COMPONENT_SCHEMA)
@@ -41,3 +45,4 @@ async def to_code(config):
 
     cg.add(var.set_channel(config[CONF_CHANNEL]))
     cg.add(var.set_active_sensing_timeout(config[CONF_ACTIVE_SENSING_TIMEOUT]))
+    cg.add(var.set_publish_throttle(config[CONF_PUBLISH_THROTTLE].total_milliseconds))

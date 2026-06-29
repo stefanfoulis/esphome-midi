@@ -2,6 +2,7 @@
 
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #include "../midi_component.h"
+#include "../publish_throttle.h"
 
 namespace esphome::midi {
 
@@ -44,15 +45,22 @@ class MidiBinarySensor : public binary_sensor::BinarySensor, public MidiMessageL
       }
       if (msg.type == MidiMessageType::NOTE_ON) {
         // Note On with velocity 0 is equivalent to Note Off per MIDI spec.
-        this->publish_state(msg.data2 > 0);
+        this->throttle_.submit(msg.data2 > 0);
       } else if (msg.type == MidiMessageType::NOTE_OFF) {
-        this->publish_state(false);
+        this->throttle_.submit(false);
       }
     } else if (this->sensor_type_ == CONTROL_CHANGE) {
       if (msg.type == MidiMessageType::CONTROL_CHANGE && msg.data1 == this->cc_) {
-        this->publish_state(msg.data2 >= 64);
+        this->throttle_.submit(msg.data2 >= 64);
       }
     }
+  }
+
+  void set_publish_throttle(uint32_t interval_ms) override { this->throttle_.set_interval(interval_ms); }
+  void loop_publish(uint32_t now_ms) override {
+    bool out;
+    if (this->throttle_.tick(now_ms, out))
+      this->publish_state(out);
   }
 
  protected:
@@ -60,6 +68,7 @@ class MidiBinarySensor : public binary_sensor::BinarySensor, public MidiMessageL
   uint8_t note_{0};
   uint8_t cc_{0};
   uint8_t channel_{0};  // 0 = any channel
+  PublishThrottle<bool> throttle_;
 };
 
 }  // namespace esphome::midi
