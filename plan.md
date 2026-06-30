@@ -715,3 +715,103 @@ external_components:
 ```
 
 This allows rapid development. Later it can be moved to a standalone git repo for sharing.
+
+---
+
+# Part 2 — Home Assistant value sync (approach #2b)
+
+Part 1 (the `midi` component: receive/parse/send, number/switch/sensor/binary_sensor, throttled
+publish) is **done**. Part 2 adds the **surface ↔ HA sync** layer. Full rationale, measurements,
+and alternatives are in `midi/docs/`:
+- `sync-approaches-overview.md` — decision index (why #2b).
+- `surface-sync-direct.md` — the direct approach + the `ha_sync` decorator.
+- `sync-approach-1-custom-integration.md` — the rejected-for-now central-HA alternative.
+- `bcf2000-snapshot-resync.md` — motorized-fader firmware module (authority + reconcile).
+
+## Chosen architecture
+
+- **The HA entity (light / media_player) is the source of truth.** Every surface/indicator
+  **commands** it and **follows** it; followers track the entity, not the source, so Zigbee / UI /
+  app / automations compose for free.
+- **Sync lives in the `midi` component first (lower risk).** A `sync:` block on the `midi` `number`
+  platform adds follow + command + guard + scale to that entity. Extracting a **generic standalone
+  `ha_sync`** decorator (attaches to *any* `number`/`sensor` by id) is a **later, optional** refactor
+  once the behaviour is proven on MIDI — we don't pay the generic-component complexity up front.
+- **Measured basis:** the ESPHome API does ~58-59/s both directions (zero drops); the old HA
+  automation engine capped ~6-12/s. So the logic moves onto the device, off the engine.
+- **BCF faders AND encoders use the _absolute_ model** (encoder = "fader without a motor"; relative
+  ring-decoupling isn't reliable on the BCF — see `surface-sync-direct.md` §4). `bcl_upload.py`
+  already programs both as absolute, so no BCL change.
+
+## What "sync" must do (the full set — original 3 bullets + what they implied)
+
+1. **Command** (surface → entity), on physical move, with the loop guard so a follow-write never
+   re-commands. *(bullet: "send when moving")*
+2. **Follow** (entity → surface), set the motor/LED to the truth — **the other half**; *missing from
+   the 3 bullets, now explicit.*
+3. **Loop guard + "is being moved" signal** via one `following_` flag in C++: a number-change while
+   `following_` is false ⇒ device/external ⇒ ACTIVE + command; the component's own follow-writes set
+   the flag ⇒ ignored. Robust; no fragile YAML.
+4. **State machine `IDLE↔ACTIVE`** — ACTIVE = recent device change. While ACTIVE: command live, and
+   **gate incoming follow-writes** so the motor never fights the hand (*"ignore incoming while
+   moving"* — distinct from reconcile). *(bullet: state machine)*
+5. **Reconcile on quiet** (configurable `active_timeout`, ~300 ms). *(bullet: "reconcile after a
+   short delay")* — reconcile cost differs by hardware:
+   - **encoder (no motor):** silent LED-ring re-write — trivial, no snapshot.
+   - **motorized fader:** snapshot **read-before-correct** to avoid audible hunting (Phase D).
+6. **Throttle** the command stream (configurable interval, leading + **guaranteed trailing/last
+   value**); optionally throttle the follow→motor direction too. *(bullet: throttle)*
+7. **Scaling / range / on-off** mapping (0-127 ↔ 0-255; value 0 ⇒ `light.turn_off`). *Missing from
+   the 3 bullets.*
+8. **Resync on (re)connect / boot** — re-fetch the truth and re-assert surfaces. *Missing.*
+9. **Per-device prerequisite:** "Allow the device to perform Home Assistant actions"
+   (`allow_service_calls`) must be enabled per controller (already on for `midi2`). *Missing.*
+10. **Migration:** remove the 3 live HA mirror automations and wire `ha_sync` instead. *Missing.*
+
+## Implementation phases
+
+- **Phase A — `sync:` on the `midi` number + absolute bidirectional sync.**
+  Extend the `midi` `number` platform (schema in `number/__init__.py` + `MidiNumber` C++) with a
+  `sync:` block — **no new component yet.** Per-link config:
+  `{ entity: <light>, source_range: [0, 127], target_attr: brightness, mode: absolute }`.
+  C++: `subscribe_home_assistant_state(entity)` → follow (guarded by `following_`); on physical
+  change → command via HA service call (when not `following_`); scaling + on/off. **Accept:** one
+  fader↔light mapping works both directions via the component alone (its HA mirror automation
+  retired); verified on hardware.
+
+- **Phase B — configurable throttle on the command direction.**
+  Reuse the `PublishThrottle` leading+trailing pattern; `command_throttle: 100ms` (per-link or
+  global), final value guaranteed to land. **Optional** `follow_throttle` (default on, ~50-100 ms,
+  trailing-guaranteed) — *motorized outputs only*, for glide/quiet not correctness; pointless for
+  LED rings, so off there. **Accept:** a fast sweep emits ≤ configured rate and the resting value
+  always lands; GoogleTest unit test.
+
+- **Phase C — `IDLE↔ACTIVE` state machine (send-when-moving + gate + reconcile).**
+  ACTIVE on device-originated change; while ACTIVE command live + **suppress incoming follow-writes**;
+  after `active_timeout` (configurable) → IDLE → reconcile. Encoder reconcile = silent re-write.
+  **Accept:** moving a fader drives the light live, HA writes during the move don't fight the hand,
+  and on release it reconciles to the truth; state-machine unit tests.
+
+- **Phase D — motorized-fader reconcile = snapshot read-before-correct (optional; only if drift is real).**
+  In the `midi` component, invoked on the reconcile step: SysEx Data
+  Request → read positions → correct only if `abs(actual-target) > THRESHOLD`; "expecting snapshot"
+  window so the reply burst isn't read as user moves. Per `bcf2000-snapshot-resync.md`.
+  **Accept:** idle reconcile causes no audible hunting when already aligned.
+
+- **Phase E — resync-on-connect + migration + docs.**
+  Re-assert surfaces from the truth on API (re)connect/boot. Remove the 3 live HA mirror automations;
+  wire all mappings via `ha_sync` in `midi2.yaml`; confirm `allow_service_calls` per device. Update
+  README + the `midi/docs/` set; document the per-device toggle and "how to add a mapping".
+
+- **Phase F — verification.**
+  GoogleTest units (throttle last-value, state-machine transitions/gate/reconcile decision, scaling,
+  loop guard). Hardware verification with the ESP-log + HA-trace capture for the scenarios that
+  failed before: knob-then-fader, continuous wiggle, two surfaces, external (Zigbee/UI) change.
+
+## Scope notes
+- The sync feature is **MIDI-specific in Part 2** (a `sync:` block on the `midi` number), targeting
+  the **BCF absolute numbers** (faders + encoders) + buttons. Extracting a **generic `ha_sync`**
+  decorator (any `number`/`sensor`) is a later refactor — and before doing that, check HACS for an
+  existing HA↔ESPHome bridge.
+- The **relative/diff** path (native GPIO encoders, separate ring) is for the **non-MIDI fleet** —
+  out of scope here (`surface-sync-direct.md` §5).
