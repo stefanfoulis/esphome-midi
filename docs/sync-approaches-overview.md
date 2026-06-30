@@ -71,7 +71,11 @@ the value-sync layer *above* it; the fader is the same `IDLE↔ACTIVE` firmware 
 1. **Default: #2 direct** (native ESPHome follow + command). Composes with the whole heterogeneous
    mesh for free (followers track the *entity*, not the source), and the ESP has ground truth for
    loop avoidance.
-   - **Relative/encoder devices →** Level **2a** packages (trivial, stateless).
+   - **Non-MIDI encoder devices** (separate, host-driven LED ring) → Level **2a** relative packages
+     (trivial, stateless).
+   - **BCF2000 encoders** → **absolute** model ("fader without a motor"): ring can't be cleanly
+     decoupled in relative mode (see `surface-sync-direct.md` §4). Absolute + loop guard, but no
+     motor ⇒ no snapshot/read-before-correct.
    - **Motorized MIDI fader / growing fleet →** Level **2b** `ha_sync` component (robust guard);
      add the `on_device_value` trigger + snapshot resync only where the motor demands it.
 2. **Reach for #1 (custom integration)** only when mappings grow **groups/transforms** or you want

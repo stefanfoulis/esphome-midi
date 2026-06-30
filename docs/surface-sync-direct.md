@@ -85,6 +85,21 @@ The split is driven by whether input and indicator are the **same physical eleme
 | Multi-controller | deltas compose additively | last-write-wins |
 | HA service | `brightness_step_pct` / `volume_up/down` | `light.turn_on brightness=…` |
 
+> **BCF2000 encoders → use the _absolute_ model, not relative.** Research (B-Control MIDI Impl 1.2.9
+> + community) found: relative *output* is programmable (`.easypar … relative1`), **but** the LED
+> ring can't be cleanly decoupled — the ring is driven by the encoder's *own* CC (not a separate
+> element), and in relative mode an incoming value is likely treated as a *delta*, not an absolute
+> ring-set; driving the ring externally is reported as fiddly even with `.deadtime 0`. So the
+> "stateless encoder + pure-follower ring" benefit does **not** hold on the BCF. Treat a BCF encoder
+> as **"a fader without a motor"**: absolute + loop guard, ring-set via incoming CC (works today in
+> `bcl_upload.py`). It is *lighter* than the fader — **no motor ⇒ no snapshot, no read-before-correct,
+> no hunting** (re-writing the LED ring is silent); the `IDLE↔ACTIVE` gate is optional (only to stop
+> the ring jumping mid-turn). The relative/diff model above stays the right choice for **non-MIDI**
+> devices with a genuinely separate, host-driven ring (native GPIO `rotary_encoder`).
+> Definitive ~5-min check on the unit: program one encoder `relative1` + `.deadtime 0`, send its CC
+> an absolute value from HA, and watch whether the ring honors it (what we'd want) or treats it as a
+> delta.
+
 ## 5. Reusable package approach (Level 1 — no custom code)
 
 Nothing below is MIDI-specific; it uses stock base hooks, so the same packages drop onto a stock
