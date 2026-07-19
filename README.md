@@ -87,9 +87,13 @@ switch:
 (player, channel) pair, where the channel is a Music Assistant group player.
 Press = assign the player to that channel (firmware sends `unjoin`, then
 `join` ~500 ms later so a channel switch is a clean move); pressing the lit
-button = unassign (`unjoin`). LED = the player appears in the channel's
-`group_members` attribute, so both rows converge from MA truth with no
-cross-button logic. LED feedback + robustness under rapid presses:
+button = unassign (`unjoin`). LED = **hybrid truth**: the player appears in
+the channel's `group_members` (assignment, MA reports departures lazily)
+AND is not actively claimed by a *different* sync group (the player's own
+`active_queue` — a fast signal that flips the moment audio moves — vetoes
+stale membership; queue ids prefixed `syncgroup_` are MA's convention, and
+if that ever changes the veto degrades fail-safe to pure membership). Both
+rows converge from MA truth with no cross-button logic. LED feedback + robustness under rapid presses:
 
 - **pending blink:** from press until the change is confirmed, the pressed
   button's LED blinks at ~2 Hz; it goes solid as soon as the channel's

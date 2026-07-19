@@ -147,7 +147,12 @@ class MidiSwitch : public switch_::Switch, public MidiMessageListener {
   void send_play_();                     ///< deferred media_player.play (resume)
   void on_follow_state_(const std::string &state);
   void on_follow_members_(const std::string &members_repr);
+  void on_member_queue_(const std::string &queue);
+  void on_leader_queue_(const std::string &queue);
   void on_leader_state_(const std::string &state);
+  /// Recompute the hybrid LED truth (membership AND not claimed by another
+  /// sync group) from the three inputs below and run the blink/apply logic.
+  void update_truth_();
   void apply_follow_(bool on);           ///< LED + state, never commands (deduped)
   void force_apply_(bool on);            ///< LED + state, bypasses the dedupe
 
@@ -160,6 +165,12 @@ class MidiSwitch : public switch_::Switch, public MidiMessageListener {
   bool sync_group_{false};
   std::string sync_entity_;  // light entity, or group leader ("channel")
   std::string sync_member_;  // group kind: the player this button assigns
+  // Hybrid truth inputs (group kind): membership is the slow assignment
+  // signal; the two active_queue values form the fast "claimed elsewhere"
+  // veto (see group_membership.h::group_led_truth).
+  bool membership_{false};
+  std::string member_queue_;
+  std::string leader_queue_;
   bool follow_synced_{false};  // first follow-write always asserts the LED
   bool resume_on_join_{false};
   bool leader_paused_{false};  // last seen channel state == "paused"

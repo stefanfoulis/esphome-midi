@@ -135,15 +135,35 @@ void MidiSwitch::on_follow_state_(const std::string &state) {
 
 void MidiSwitch::on_follow_members_(const std::string &members_repr) {
   // Empty payload (attribute briefly absent) is a valid "not a member".
-  const bool on = group_contains(members_repr, this->sync_member_);
+  this->membership_ = group_contains(members_repr, this->sync_member_);
+  this->have_truth_ = true;  // truth is defined once membership is known
+  this->update_truth_();
+}
+
+void MidiSwitch::on_member_queue_(const std::string &queue) {
+  this->member_queue_ = queue;
+  this->update_truth_();
+}
+
+void MidiSwitch::on_leader_queue_(const std::string &queue) {
+  this->leader_queue_ = queue;
+  this->update_truth_();
+}
+
+void MidiSwitch::update_truth_() {
+  if (!this->have_truth_)
+    return;  // queue attrs may arrive before the first membership push
+  // Hybrid truth: membership (slow assignment signal) vetoed by the player's
+  // own active_queue (fast signal) when a DIFFERENT sync group claims it —
+  // that veto kills the "old channel re-lights on stale membership" artifact
+  // without waiting out MA's lazy old-group reporting.
+  const bool on = group_led_truth(this->membership_, this->member_queue_, this->leader_queue_);
   this->truth_on_ = on;
-  this->have_truth_ = true;
   this->truth_at_ = millis();
   if (this->blink_) {
     // Waiting for confirmation: only a truth matching the intent ends the
-    // blink (this leader's group_members can change for OTHER columns too).
-    // A non-matching truth keeps blinking until it matches or the assert
-    // deadline settles it.
+    // blink (inputs also change for OTHER columns' moves). A non-matching
+    // truth keeps blinking until it matches or the assert deadline settles it.
     if (on == this->intent_on_) {
       this->blink_ = false;
       this->pending_assert_ = false;
@@ -151,8 +171,7 @@ void MidiSwitch::on_follow_members_(const std::string &members_repr) {
     }
     return;
   }
-  // Not blinking: this fresh echo IS the truth the assert was waiting for —
-  // disarm it (avoids a redundant force-write at the deadline) and follow.
+  // Not blinking: fresh truth disarms the assert (no redundant force-write).
   this->pending_assert_ = false;
   this->apply_follow_(on);
 }
@@ -162,10 +181,17 @@ void MidiSwitch::setup_sync() {
     return;
 #ifdef USE_API_HOMEASSISTANT_STATES
   if (this->sync_group_) {
-    // LED truth: is our player among the channel's group members?
+    // Hybrid LED truth inputs: the channel's member list (assignment), plus
+    // both active_queue ids for the fast "claimed by another channel" veto.
     api::global_api_server->subscribe_home_assistant_state(
         this->sync_entity_, optional<std::string>(std::string("group_members")),
         [this](StringRef value) { this->on_follow_members_(value.str()); });
+    api::global_api_server->subscribe_home_assistant_state(
+        this->sync_member_, optional<std::string>(std::string("active_queue")),
+        [this](StringRef value) { this->on_member_queue_(value.str()); });
+    api::global_api_server->subscribe_home_assistant_state(
+        this->sync_entity_, optional<std::string>(std::string("active_queue")),
+        [this](StringRef value) { this->on_leader_queue_(value.str()); });
     if (this->resume_on_join_) {
       // Track the channel's play state so a join can wake a paused channel.
       api::global_api_server->subscribe_home_assistant_state(
