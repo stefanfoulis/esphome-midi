@@ -49,6 +49,44 @@ TEST(SyncEngine, ScalingHonoursCustomRanges) {
   EXPECT_NEAR(e.to_source_(255), 100.0f, 0.01f);
 }
 
+TEST(SyncEngine, InvertedTargetRangeMapsWarmthKnob) {
+  // Warmth knob: source up (clockwise) = warmer = kelvin DOWN.
+  SyncEngine e;
+  e.set_source_range(0, 127);
+  e.set_target_range(6959, 2758);  // inverted: ceiling light kelvin range
+  e.set_command_throttle(0);
+  EXPECT_FLOAT_EQ(e.to_target_(0), 6959.0f);    // knob at 0 -> coolest
+  EXPECT_FLOAT_EQ(e.to_target_(127), 2758.0f);  // knob at max -> warmest
+  EXPECT_NEAR(e.to_target_(64), 4841.6f, 1.0f);
+  // Reverse direction (follow): kelvin -> knob.
+  EXPECT_FLOAT_EQ(e.to_source_(6959), 0.0f);
+  EXPECT_FLOAT_EQ(e.to_source_(2758), 127.0f);
+  // Clamping still works on the inverted axis.
+  EXPECT_FLOAT_EQ(e.to_source_(7500), 0.0f);    // beyond cool end
+  EXPECT_FLOAT_EQ(e.to_source_(2000), 127.0f);  // beyond warm end
+}
+
+TEST(SyncEngine, InvertedRangeRoundTripsThroughStateMachine) {
+  SyncEngine e;
+  e.set_source_range(0, 127);
+  e.set_target_range(4000, 2202);  // office spot kelvin, inverted
+  e.set_command_throttle(0);
+  e.set_active_timeout(300);
+  e.set_reconcile_threshold(1.0f);
+  SyncEngine::Action a;
+  // Device move to max warmth -> command the warm end.
+  e.notify_device(127, 1000);
+  ASSERT_TRUE(e.poll(1000, a));
+  EXPECT_TRUE(a.command);
+  EXPECT_FLOAT_EQ(a.command_target, 2202.0f);
+  // Quiet -> IDLE; then an external change to coolest applies knob to 0.
+  e.poll(1400, a);  // ACTIVE->IDLE transition
+  e.notify_follow(4000);
+  ASSERT_TRUE(e.poll(1500, a));
+  EXPECT_TRUE(a.apply);
+  EXPECT_FLOAT_EQ(a.apply_source, 0.0f);
+}
+
 // ---- Command direction: device -> entity (Phases A/B/C) ---------------------
 
 TEST(SyncEngine, DeviceMoveEntersActiveAndEmitsCommandLeadingEdge) {

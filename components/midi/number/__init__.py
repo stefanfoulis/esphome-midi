@@ -26,6 +26,7 @@ CONF_MODE = "mode"
 CONF_COMMAND_THROTTLE = "command_throttle"
 CONF_ACTIVE_TIMEOUT = "active_timeout"
 CONF_RECONCILE_THRESHOLD = "reconcile_threshold"
+CONF_ON_OFF = "on_off"
 
 
 def _range_2(value):
@@ -65,6 +66,8 @@ SYNC_SCHEMA = cv.Schema(
             CONF_ACTIVE_TIMEOUT, default="300ms"
         ): cv.positive_time_period_milliseconds,
         cv.Optional(CONF_RECONCILE_THRESHOLD, default=1.0): cv.positive_float,
+        # Default depends on `attribute` (True for brightness) — resolved in to_code.
+        cv.Optional(CONF_ON_OFF): cv.boolean,
     }
 )
 
@@ -103,6 +106,10 @@ async def to_code(config):
 
         cg.add(var.set_sync_entity(sync[CONF_ENTITY_ID]))
         cg.add(var.set_sync_attribute(sync[CONF_ATTRIBUTE]))
+        # on_off: brightness gets turn_off-at-0 + follow-to-0-when-off; other
+        # attributes (color temp) always turn_on and hold position when off.
+        on_off = sync.get(CONF_ON_OFF, sync[CONF_ATTRIBUTE] == "brightness")
+        cg.add(var.set_sync_on_off(on_off))
 
         # Source range defaults to the number's own min/max (it IS the surface).
         src = sync.get(CONF_SOURCE_RANGE, [config[CONF_MIN_VALUE], config[CONF_MAX_VALUE]])

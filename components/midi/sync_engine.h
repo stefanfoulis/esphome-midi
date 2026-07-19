@@ -131,8 +131,12 @@ class SyncEngine {
   }
 
  protected:
+  /// Linear map with clamping. Ranges may be *inverted* (min > max) on either
+  /// side — e.g. target_range [6959, 2758] maps "source up" to "kelvin down"
+  /// (a warmth knob). frac's numerator and denominator flip sign together for
+  /// an inverted input range, so the [0,1] clamp stays valid.
   static float scale_(float v, float in_min, float in_max, float out_min, float out_max) {
-    float frac = (in_max > in_min) ? (v - in_min) / (in_max - in_min) : 0.0f;
+    float frac = (in_max != in_min) ? (v - in_min) / (in_max - in_min) : 0.0f;
     if (frac < 0.0f)
       frac = 0.0f;
     if (frac > 1.0f)

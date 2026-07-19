@@ -117,16 +117,39 @@ number:
     name: "Knob G1.2"
     control_change: 12
     channel: 1
+    # Encoder 2: office ceiling light warmth. Inverted target range: knob up
+    # (clockwise) = warmer (lower kelvin). No on_off: turning at 0 never
+    # switches the light off, and the knob holds position while it's off.
+    sync:
+      entity_id: light.office_ceiling_2_office_ceiling_light
+      attribute: color_temp_kelvin
+      target_range: [6959, 2758]
+      command_throttle: 100ms
+      active_timeout: 300ms
   - platform: midi
     midi_id: midi_bus
     name: "Knob G1.3"
     control_change: 13
     channel: 1
+    # Encoder 3: office spot brightness (same semantics as Fader 1 / Knob G1.1).
+    sync:
+      entity_id: light.0x90fd9ffffe653c67  # Office Spot
+      attribute: brightness
+      target_range: [0, 255]
+      command_throttle: 100ms
+      active_timeout: 300ms
   - platform: midi
     midi_id: midi_bus
     name: "Knob G1.4"
     control_change: 14
     channel: 1
+    # Encoder 4: office spot warmth (kelvin 2202-4000, inverted: up = warmer).
+    sync:
+      entity_id: light.0x90fd9ffffe653c67  # Office Spot
+      attribute: color_temp_kelvin
+      target_range: [4000, 2202]
+      command_throttle: 100ms
+      active_timeout: 300ms
   - platform: midi
     midi_id: midi_bus
     name: "Knob G1.5"
@@ -276,6 +299,11 @@ switch:
     name: "Push G1.1"
     control_change: 51
     channel: 1
+    # Encoder 1 push: toggle the office ceiling light. The BCF button is
+    # toggleon (alternates 127/0); the light's state drives the LED, which
+    # also keeps the button's internal toggle state aligned.
+    sync:
+      entity_id: light.office_ceiling_2_office_ceiling_light
   - platform: midi
     midi_id: midi_bus
     name: "Push G1.2"
@@ -286,6 +314,9 @@ switch:
     name: "Push G1.3"
     control_change: 53
     channel: 1
+    # Encoder 3 push: toggle the office spot.
+    sync:
+      entity_id: light.0x90fd9ffffe653c67  # Office Spot
   - platform: midi
     midi_id: midi_bus
     name: "Push G1.4"

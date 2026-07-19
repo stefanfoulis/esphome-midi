@@ -1,5 +1,8 @@
 #include "midi_number.h"
 #include "../midi_component.h"
+#include "../ha_light.h"
+
+#include <algorithm>
 
 #include "esphome/core/defines.h"
 #include "esphome/core/helpers.h"
@@ -50,40 +53,16 @@ void MidiNumber::service_sync_(uint32_t now_ms) {
 
 void MidiNumber::send_light_command_(float target_value) {
 #ifdef USE_API_HOMEASSISTANT_SERVICES
-  // target_value is in the entity attribute domain (e.g. brightness 0..255).
+  // target_value is in the entity attribute domain (brightness, kelvin, …).
   const int target = static_cast<int>(target_value + 0.5f);
-  api::HomeassistantActionRequest req;
-  std::string service;
-  // Keep all string storage alive until send completes (StringRef is a view).
-  std::string entity = this->sync_entity_;
-  std::string attr = this->sync_attr_;
-  std::string value_str;
-  if (target <= 0) {
-    service = "light.turn_off";
-    req.service = StringRef(service);
-    req.data.init(2);
-    auto &kv_e = req.data.emplace_back();
-    kv_e.key = StringRef("entity_id");
-    kv_e.value = StringRef(entity);
-    auto &kv_t = req.data.emplace_back();
-    kv_t.key = StringRef("transition");
-    kv_t.value = StringRef("0");
-    api::global_api_server->send_homeassistant_action(req);
+  // on_off semantics (brightness): at/below the range bottom -> turn_off.
+  // The bottom is the *smaller* endpoint; irrelevant for inverted kelvin
+  // ranges because on_off defaults to false there.
+  const int bottom = static_cast<int>(std::min(this->target_min_, this->target_max_) + 0.5f);
+  if (this->sync_on_off_ && target <= bottom) {
+    ha_light_turn_off(this->sync_entity_);
   } else {
-    service = "light.turn_on";
-    value_str = to_string(target);
-    req.service = StringRef(service);
-    req.data.init(3);
-    auto &kv_e = req.data.emplace_back();
-    kv_e.key = StringRef("entity_id");
-    kv_e.value = StringRef(entity);
-    auto &kv_a = req.data.emplace_back();
-    kv_a.key = StringRef(attr);
-    kv_a.value = StringRef(value_str);
-    auto &kv_t = req.data.emplace_back();
-    kv_t.key = StringRef("transition");
-    kv_t.value = StringRef("0");
-    api::global_api_server->send_homeassistant_action(req);
+    ha_light_set_attr(this->sync_entity_, this->sync_attr_, target);
   }
 #else
   ESP_LOGW(TAG, "sync command requires api: homeassistant_services");
@@ -121,7 +100,9 @@ void MidiNumber::recompute_follow_() {
     return;
   float target;
   if (!this->follow_on_) {
-    target = this->target_min_;  // off -> bottom of the range (CC 0)
+    if (!this->sync_on_off_)
+      return;  // warmth knob: hold position while the light is off
+    target = this->target_min_;  // brightness: off -> bottom of the range (CC 0)
   } else if (this->have_follow_attr_) {
     target = this->follow_attr_;
   } else {
