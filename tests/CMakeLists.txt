@@ -40,7 +40,11 @@ target_link_libraries(test_midi_output midi_component GTest::gtest_main)
 add_executable(test_publish_throttle test_publish_throttle.cpp)
 target_link_libraries(test_publish_throttle midi_component GTest::gtest_main)
 
+add_executable(test_sync_engine test_sync_engine.cpp)
+target_link_libraries(test_sync_engine midi_component GTest::gtest_main)
+
 include(GoogleTest)
 gtest_discover_tests(test_midi_parser)
 gtest_discover_tests(test_midi_output)
 gtest_discover_tests(test_publish_throttle)
+gtest_discover_tests(test_sync_engine)

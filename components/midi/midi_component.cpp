@@ -9,8 +9,10 @@ static const char *const TAG = "midi";
 void MidiComponent::setup() {
   ESP_LOGCONFIG(TAG, "Setting up MIDI component...");
   this->last_active_sensing_ms_ = millis();
-  for (auto *listener : this->message_listeners_)
+  for (auto *listener : this->message_listeners_) {
     listener->set_publish_throttle(this->publish_throttle_ms_);
+    listener->setup_sync();
+  }
 }
 
 void MidiComponent::loop() {

@@ -770,6 +770,46 @@ and alternatives are in `midi/docs/`:
 
 ## Implementation phases
 
+> **Status (2026-06-30): Phases A, B, C, E DONE; F units DONE (hardware pending); D DEFERRED.**
+>
+> Implemented this pass:
+> - **`SyncEngine`** (`components/midi/sync_engine.h`) — pure, host-testable: absolute
+>   scaling (A), leading+trailing command throttle (B), `IDLE↔ACTIVE` state machine with
+>   follow-gating + read-before-correct-lite reconcile (C). 13 GoogleTests
+>   (`tests/test_sync_engine.cpp`), all green.
+> - **`sync:` block** on the `midi` `number` platform (`number/__init__.py` +
+>   `MidiNumber`): `entity_id`, `attribute` (default `brightness`), `source_range`
+>   (default = number min/max), `target_range` (default `[0,255]`), `mode` (`absolute`),
+>   `command_throttle` (100 ms), `active_timeout` (300 ms), `reconcile_threshold` (1).
+>   `cv.requires_component("api")` + `cg.add_define(USE_API_HOMEASSISTANT_STATES/SERVICES)`.
+> - **Follow/command/apply wiring** — `subscribe_home_assistant_state` (bare state +
+>   brightness attr) → `engine.notify_follow`; physical CC / UI write → `engine.notify_device`;
+>   `engine.poll()` each loop drives `light.turn_on/off` (command) and the motor/ring (apply).
+>   No fragile `following_` flag: physical input (`handle_message`), HA write (`control`), and
+>   engine follow-write (`apply_surface_`) are three distinct entry points, so loop avoidance is
+>   structural. The BCF "no motor echo" behaviour means a follow-write produces no incoming CC.
+> - **Migration (E):** the 3 live HA mirror automations (`midi_surface_office_ceiling_light`,
+>   `midi_fader_1_office_ceiling_light`, `office_ceiling_light_midi_surfaces`) were removed from
+>   the live HA instance; `midi2.yaml` Fader 1 (CC 1) + Knob G1.1 (CC 11) now sync to
+>   `light.office_ceiling_2_office_ceiling_light` on-device. Resync-on-connect comes free:
+>   subscriptions persist in `state_subs_` and HA re-sends state on every (re)connect → the
+>   follow path re-asserts the surface while IDLE.
+> - Full `midi2.yaml` compiles on ESP32-C6 (esp-idf); 40/40 GoogleTests green.
+>
+> **Still required (hardware, by the user):** flash `midi2` and verify both directions for the
+> failing-before scenarios (knob-then-fader, continuous wiggle, two surfaces, external Zigbee/UI
+> change). Confirm `allow_service_calls` ("Allow the device to perform Home Assistant actions")
+> is enabled for `midi2` (it was already on for the old automations' service calls).
+>
+> **Phase D DEFERRED** (intentionally, per the doc's own gate): the SysEx Data-Request command
+> byte is **unconfirmed** (`bcf2000-snapshot-resync.md` §3/§6 — needs the §23.4 byte + an
+> on-unit check that the snapshot moves no motor). The Phase-C reconcile already fully covers
+> encoders (silent LED re-write) and covers faders with the documented ±1 nudge tradeoff; the
+> snapshot read-before-correct is only worth adding "if drift proves real." Implementing it blind
+> would ship an unverified SysEx command against hardware — out of scope until the byte is
+> confirmed on the unit.
+
+
 - **Phase A — `sync:` on the `midi` number + absolute bidirectional sync.**
   Extend the `midi` `number` platform (schema in `number/__init__.py` + `MidiNumber` C++) with a
   `sync:` block — **no new component yet.** Per-link config:

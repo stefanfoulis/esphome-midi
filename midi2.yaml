@@ -52,6 +52,17 @@ number:
     name: "Fader 1"
     control_change: 1
     channel: 1
+    # Part 2: command + follow the office ceiling light directly on-device
+    # (replaces the retired HA mirror automations). 0..127 <-> brightness
+    # 0..255; value 0 -> light.turn_off. command_throttle keeps the ESPHome
+    # bulb from stalling under a fast sweep; active_timeout gates incoming
+    # follow-writes while the hand is moving, then reconciles on release.
+    sync:
+      entity_id: light.office_ceiling_2_office_ceiling_light
+      attribute: brightness
+      target_range: [0, 255]
+      command_throttle: 100ms
+      active_timeout: 300ms
   - platform: midi
     midi_id: midi_bus
     name: "Fader 2"
@@ -92,6 +103,15 @@ number:
     name: "Knob G1.1"
     control_change: 11
     channel: 1
+    # Part 2: same office-ceiling-light mapping as Fader 1. Both surfaces
+    # command the light and follow it, so they stay mirrored through the
+    # entity (the light is the single source of truth).
+    sync:
+      entity_id: light.office_ceiling_2_office_ceiling_light
+      attribute: brightness
+      target_range: [0, 255]
+      command_throttle: 100ms
+      active_timeout: 300ms
   - platform: midi
     midi_id: midi_bus
     name: "Knob G1.2"

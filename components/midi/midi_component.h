@@ -17,6 +17,9 @@ class MidiMessageListener {
   // Re-transmit the entity's current value to the device. Output entities
   // (number/switch) override this; input-only entities keep the no-op.
   virtual void resend_state() {}
+  // Called once from the parent's setup(): entities that follow a Home
+  // Assistant entity subscribe here (sync feature). Default no-op.
+  virtual void setup_sync() {}
   // Publish-rate throttle: the parent sets the interval and ticks each loop so
   // entities can flush a held (trailing/resting) value. Input entities that
   // throttle override these; others keep the no-ops.

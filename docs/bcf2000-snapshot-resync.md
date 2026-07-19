@@ -3,7 +3,12 @@
 (Filename kept for back-links; scope is now the whole motorized-fader firmware module, of which the
 BCF2000 snapshot read-back is the *reconcile* mechanism.)
 
-Status: **designed, not implemented.** Current live fallback: connect-time re-sync + the manual
+Status: **DEFERRED (Phase D) — still designed, not implemented.** The surrounding sync layer
+(Phases A/B/C/E) shipped 2026-06-30 in the `midi` component; this motorized-fader snapshot
+read-before-correct was intentionally NOT built because the SysEx Data-Request command byte is
+unconfirmed (§3/§6) and shipping it blind would fire an unverified SysEx at the hardware. The
+Phase-C reconcile (silent re-write) already covers encoders fully and faders with a ±1 nudge;
+add this only if drift proves real. Current live fallback: connect-time re-sync + the manual
 "Resync Surface" button. Companion docs: `sync-approaches-overview.md`, `surface-sync-direct.md`
 (#2), `sync-approach-1-custom-integration.md` (#1).
 

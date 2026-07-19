@@ -87,6 +87,10 @@ the value-sync layer *above* it; the fader is the same `IDLE↔ACTIVE` firmware 
 
 ## Status
 
-All of the above is **designed / measured, not implemented**. Current live state = the HA mirror
-automations (approach 0), with the manual "Resync Surface" button as the fallback. Pick up via
-`surface-sync-direct.md`.
+**Part 2 implemented (2026-06-30): approach #2 (ESP-direct), in the variant between 2a and 2b** —
+the sync logic lives in reviewed C++ (`SyncEngine` + a `sync:` block on the `midi` number), not in
+a generic `ha_sync` decorator (the 2b extraction is still a later, optional refactor). The 3 HA
+mirror automations (approach 0) were removed; Fader 1 + Knob G1.1 now follow+command
+`light.office_ceiling_2_office_ceiling_light` on-device. The motorized-fader snapshot reconcile
+(Phase D, `bcf2000-snapshot-resync.md`) remains designed-only (unconfirmed SysEx byte). The manual
+"Resync Surface" button stays as the fallback. See the "Part 2" status block in `plan.md`.

@@ -1,7 +1,11 @@
 # Direct ESPHome ↔ HA surface sync (approach "#2") — design & pickup notes
 
-Status: **designed, not implemented.** This captures the agreed approach and its rationale so
-we can pick up implementation later. No live changes were made for this.
+Status: **implemented (2026-06-30) as approach #2 in the `midi` component** (`SyncEngine` +
+`sync:` block on the `midi` number — between the 2a packages and the 2b generic decorator: the
+guard/scale/throttle/state-machine logic is in reviewed C++, but attached to the `midi` number
+specifically, not a standalone `ha_sync`). §5's YAML packages and §8's generic `ha_sync` remain
+the not-yet-built alternatives. The motorized-fader read-before-correct (next file) is still
+designed-only. See the "Part 2" status block in `plan.md` for the exact surface built.
 
 Related: `bcf2000-snapshot-resync.md` (the motorized-fader read-before-correct enhancement).
 
