@@ -26,6 +26,7 @@ CONF_MODE = "mode"
 CONF_COMMAND_THROTTLE = "command_throttle"
 CONF_ACTIVE_TIMEOUT = "active_timeout"
 CONF_RECONCILE_THRESHOLD = "reconcile_threshold"
+CONF_SETTLE_TIMEOUT = "settle_timeout"
 CONF_ON_OFF = "on_off"
 
 
@@ -38,37 +39,68 @@ def _range_2(value):
     return value
 
 
-def _light_entity(value):
+def _sync_entity(value):
     value = cv.entity_id(value)
-    if value.split(".", 1)[0] != "light":
+    domain = value.split(".", 1)[0]
+    if domain not in ("light", "media_player"):
         raise cv.Invalid(
-            "sync currently supports only light entities (turn_on/turn_off + brightness)"
+            "sync supports light (brightness / color temp) and media_player "
+            "(volume) entities"
         )
     return value
 
 
+def _validate_sync(sync):
+    domain = sync[CONF_ENTITY_ID].split(".", 1)[0]
+    if domain == "media_player" and sync.get(CONF_ON_OFF):
+        raise cv.Invalid(
+            "on_off is not supported for media_player sync (volume has no "
+            "turn_off-at-0 semantics)"
+        )
+    return sync
+
+
+# Domain-dependent defaults, resolved in to_code:
+#   light:        attribute=brightness,   target_range=[0, 255], on_off=True (brightness only)
+#   media_player: attribute=volume_level, target_range=[0, 1],   on_off=False
+_DOMAIN_DEFAULTS = {
+    "light": ("brightness", [0.0, 255.0]),
+    "media_player": ("volume_level", [0.0, 1.0]),
+}
+
 # Sync drives HA service calls and follows HA state, so it needs the api
 # component with both features. requires_component fails clearly at validate
 # time if `api:` is missing.
-SYNC_SCHEMA = cv.Schema(
-    {
-        cv.Required(CONF_ENTITY_ID): cv.All(_light_entity, cv.requires_component("api")),
-        cv.Optional(CONF_ATTRIBUTE, default="brightness"): cv.string,
-        cv.Optional(CONF_SOURCE_RANGE): _range_2,
-        cv.Optional(CONF_TARGET_RANGE, default=[0, 255]): _range_2,
-        cv.Optional(CONF_MODE, default="absolute"): cv.one_of(
-            "absolute", lower=True
-        ),
-        cv.Optional(
-            CONF_COMMAND_THROTTLE, default="100ms"
-        ): cv.positive_time_period_milliseconds,
-        cv.Optional(
-            CONF_ACTIVE_TIMEOUT, default="300ms"
-        ): cv.positive_time_period_milliseconds,
-        cv.Optional(CONF_RECONCILE_THRESHOLD, default=1.0): cv.positive_float,
-        # Default depends on `attribute` (True for brightness) — resolved in to_code.
-        cv.Optional(CONF_ON_OFF): cv.boolean,
-    }
+SYNC_SCHEMA = cv.All(
+    cv.Schema(
+        {
+            cv.Required(CONF_ENTITY_ID): cv.All(_sync_entity, cv.requires_component("api")),
+            cv.Optional(CONF_ATTRIBUTE): cv.string,
+            cv.Optional(CONF_SOURCE_RANGE): _range_2,
+            cv.Optional(CONF_TARGET_RANGE): _range_2,
+            cv.Optional(CONF_MODE, default="absolute"): cv.one_of(
+                "absolute", lower=True
+            ),
+            cv.Optional(
+                CONF_COMMAND_THROTTLE, default="100ms"
+            ): cv.positive_time_period_milliseconds,
+            cv.Optional(
+                CONF_ACTIVE_TIMEOUT, default="300ms"
+            ): cv.positive_time_period_milliseconds,
+            # Echo-settle: defer reconcile until this long after our last
+            # command, so slow state echoes (MA volume) can't yank the surface.
+            cv.Optional(
+                CONF_SETTLE_TIMEOUT, default="500ms"
+            ): cv.positive_time_period_milliseconds,
+            # Default depends on domain (media_player quantizes volume to 1% =
+            # 1.27 source units, so it needs a wider deadband) — resolved in
+            # to_code.
+            cv.Optional(CONF_RECONCILE_THRESHOLD): cv.positive_float,
+            # Default depends on domain + attribute — resolved in to_code.
+            cv.Optional(CONF_ON_OFF): cv.boolean,
+        }
+    ),
+    _validate_sync,
 )
 
 CONFIG_SCHEMA = number.number_schema(MidiNumber).extend(
@@ -104,19 +136,31 @@ async def to_code(config):
         cg.add_define("USE_API_HOMEASSISTANT_STATES")
         cg.add_define("USE_API_HOMEASSISTANT_SERVICES")
 
+        domain = sync[CONF_ENTITY_ID].split(".", 1)[0]
+        default_attr, default_target = _DOMAIN_DEFAULTS[domain]
+        attribute = sync.get(CONF_ATTRIBUTE, default_attr)
+
         cg.add(var.set_sync_entity(sync[CONF_ENTITY_ID]))
-        cg.add(var.set_sync_attribute(sync[CONF_ATTRIBUTE]))
+        cg.add(var.set_sync_attribute(attribute))
+        if domain == "media_player":
+            # volume_set float command + attribute-only follow (state ignored).
+            cg.add(var.set_sync_media_player(True))
         # on_off: brightness gets turn_off-at-0 + follow-to-0-when-off; other
         # attributes (color temp) always turn_on and hold position when off.
-        on_off = sync.get(CONF_ON_OFF, sync[CONF_ATTRIBUTE] == "brightness")
+        # media_player never uses on_off (validated above).
+        on_off = sync.get(CONF_ON_OFF, domain == "light" and attribute == "brightness")
         cg.add(var.set_sync_on_off(on_off))
 
         # Source range defaults to the number's own min/max (it IS the surface).
         src = sync.get(CONF_SOURCE_RANGE, [config[CONF_MIN_VALUE], config[CONF_MAX_VALUE]])
         cg.add(var.set_sync_source_range(src[0], src[1]))
-        tgt = sync[CONF_TARGET_RANGE]
+        tgt = sync.get(CONF_TARGET_RANGE, default_target)
         cg.add(var.set_sync_target_range(tgt[0], tgt[1]))
 
         cg.add(var.set_sync_command_throttle(sync[CONF_COMMAND_THROTTLE].total_milliseconds))
         cg.add(var.set_sync_active_timeout(sync[CONF_ACTIVE_TIMEOUT].total_milliseconds))
-        cg.add(var.set_sync_reconcile_threshold(sync[CONF_RECONCILE_THRESHOLD]))
+        cg.add(var.set_sync_settle_timeout(sync[CONF_SETTLE_TIMEOUT].total_milliseconds))
+        # media_player: volume is percent-quantized (1% = 1.27 units on a
+        # 0-127 fader), so the default deadband must exceed one grid step.
+        threshold = sync.get(CONF_RECONCILE_THRESHOLD, 2.0 if domain == "media_player" else 1.0)
+        cg.add(var.set_sync_reconcile_threshold(threshold))

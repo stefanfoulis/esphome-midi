@@ -1,7 +1,7 @@
 #pragma once
 
+#include <cstdio>
 #include <string>
-
 #include "esphome/core/defines.h"
 
 #ifdef USE_API
@@ -11,11 +11,32 @@
 namespace esphome {
 namespace midi {
 
-/// Minimal Home Assistant light service calls used by the sync feature.
-/// StringRef is a view; every referenced string lives on the caller's stack
-/// until send_homeassistant_action returns (it serializes synchronously).
+/// Minimal Home Assistant service calls used by the sync feature (lights +
+/// media players). StringRef is a view; every referenced string lives on the
+/// caller's stack until send_homeassistant_action returns (it serializes
+/// synchronously).
 
 #ifdef USE_API_HOMEASSISTANT_SERVICES
+
+/// media_player.volume_set with volume_level as a 0..1 float.
+inline void ha_media_volume_set(const std::string &entity, float volume) {
+  if (volume < 0.0f)
+    volume = 0.0f;
+  if (volume > 1.0f)
+    volume = 1.0f;
+  char buf[8];
+  snprintf(buf, sizeof(buf), "%.3f", volume);
+  api::HomeassistantActionRequest req;
+  req.service = StringRef("media_player.volume_set");
+  req.data.init(2);
+  auto &kv_e = req.data.emplace_back();
+  kv_e.key = StringRef("entity_id");
+  kv_e.value = StringRef(entity);
+  auto &kv_v = req.data.emplace_back();
+  kv_v.key = StringRef("volume_level");
+  kv_v.value = StringRef(buf);
+  api::global_api_server->send_homeassistant_action(req);
+}
 
 /// light.turn_on with one numeric attribute (brightness / color_temp_kelvin…),
 /// transition 0 so a live command stream tracks the surface without fades.

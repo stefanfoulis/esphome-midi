@@ -45,12 +45,17 @@ class MidiNumber : public number::Number, public MidiMessageListener {
   }
   void set_sync_command_throttle(uint32_t ms) { this->engine_.set_command_throttle(ms); }
   void set_sync_active_timeout(uint32_t ms) { this->engine_.set_active_timeout(ms); }
+  void set_sync_settle_timeout(uint32_t ms) { this->engine_.set_settle_timeout(ms); }
   void set_sync_reconcile_threshold(float v) { this->engine_.set_reconcile_threshold(v); }
   /// on_off=true (brightness): source bottom -> light.turn_off, and light-off
   /// follows the surface to the bottom. on_off=false (color temp etc.): always
   /// turn_on with the attribute; the surface holds position while the light is
   /// off.
   void set_sync_on_off(bool v) { this->sync_on_off_ = v; }
+  /// media_player kind: command media_player.volume_set (float 0..1) instead
+  /// of light.turn_on, and follow the attribute only (player state ignored —
+  /// a missing attribute while off/unavailable simply holds the fader).
+  void set_sync_media_player(bool v) { this->sync_media_ = v; }
 
   void handle_message(const MidiMessage &msg) override {
     if (msg.type == MidiMessageType::CONTROL_CHANGE && msg.data1 == this->cc_ &&
@@ -122,6 +127,7 @@ class MidiNumber : public number::Number, public MidiMessageListener {
   std::string sync_entity_;
   std::string sync_attr_{"brightness"};
   bool sync_on_off_{true};
+  bool sync_media_{false};
   SyncEngine engine_;
   float target_min_{0.0f};
   float target_max_{255.0f};

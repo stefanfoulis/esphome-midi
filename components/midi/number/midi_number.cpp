@@ -1,6 +1,6 @@
 #include "midi_number.h"
 #include "../midi_component.h"
-#include "../ha_light.h"
+#include "../ha_actions.h"
 
 #include <algorithm>
 
@@ -53,7 +53,13 @@ void MidiNumber::service_sync_(uint32_t now_ms) {
 
 void MidiNumber::send_light_command_(float target_value) {
 #ifdef USE_API_HOMEASSISTANT_SERVICES
-  // target_value is in the entity attribute domain (brightness, kelvin, …).
+  // target_value is in the entity attribute domain (brightness, kelvin,
+  // volume_level, …).
+  if (this->sync_media_) {
+    // Media player: float volume 0..1, no on/off semantics.
+    ha_media_volume_set(this->sync_entity_, target_value);
+    return;
+  }
   const int target = static_cast<int>(target_value + 0.5f);
   // on_off semantics (brightness): at/below the range bottom -> turn_off.
   // The bottom is the *smaller* endpoint; irrelevant for inverted kelvin
@@ -96,6 +102,13 @@ void MidiNumber::on_follow_attribute_(const std::string &value) {
 }
 
 void MidiNumber::recompute_follow_() {
+  // Media player: attribute-driven only. The player's state is irrelevant —
+  // while off/unavailable the attribute is absent and the fader just holds.
+  if (this->sync_media_) {
+    if (this->have_follow_attr_)
+      this->engine_.notify_follow(this->follow_attr_, millis());
+    return;
+  }
   if (!this->have_follow_state_)
     return;
   float target;
@@ -109,19 +122,21 @@ void MidiNumber::recompute_follow_() {
     // On but attribute not yet known: wait for it rather than snapping to 0.
     return;
   }
-  this->engine_.notify_follow(target);
+  this->engine_.notify_follow(target, millis());
 }
 
 void MidiNumber::setup_sync() {
   if (!this->has_sync_)
     return;
 #ifdef USE_API_HOMEASSISTANT_STATES
-  // Bare entity state (on/off) — pass nullopt attribute (an empty string would
-  // subscribe to an empty-named attribute, not the state).
-  api::global_api_server->subscribe_home_assistant_state(
-      this->sync_entity_, optional<std::string>(),
-      [this](StringRef state) { this->on_follow_state_(state.str()); });
-  // The followed attribute (e.g. brightness).
+  if (!this->sync_media_) {
+    // Bare entity state (on/off) — pass nullopt attribute (an empty string
+    // would subscribe to an empty-named attribute, not the state).
+    api::global_api_server->subscribe_home_assistant_state(
+        this->sync_entity_, optional<std::string>(),
+        [this](StringRef state) { this->on_follow_state_(state.str()); });
+  }
+  // The followed attribute (brightness / color_temp_kelvin / volume_level…).
   api::global_api_server->subscribe_home_assistant_state(
       this->sync_entity_, optional<std::string>(this->sync_attr_),
       [this](StringRef value) { this->on_follow_attribute_(value.str()); });

@@ -47,20 +47,16 @@ midi:
 
 # Faders + encoders -> BIDIRECTIONAL number entities (channel 1).
 number:
+  # Faders 1-6: Music Assistant player volumes (media_player sync kind:
+  # command media_player.volume_set 0..1, follow volume_level; the fader
+  # holds position while a player is off/unavailable).
   - platform: midi
     midi_id: midi_bus
     name: "Fader 1"
     control_change: 1
     channel: 1
-    # Part 2: command + follow the office ceiling light directly on-device
-    # (replaces the retired HA mirror automations). 0..127 <-> brightness
-    # 0..255; value 0 -> light.turn_off. command_throttle keeps the ESPHome
-    # bulb from stalling under a fast sweep; active_timeout gates incoming
-    # follow-writes while the hand is moving, then reconciles on release.
     sync:
-      entity_id: light.office_ceiling_2_office_ceiling_light
-      attribute: brightness
-      target_range: [0, 255]
+      entity_id: media_player.voice_kitchen  # Diningroom (MA)
       command_throttle: 100ms
       active_timeout: 300ms
   - platform: midi
@@ -68,26 +64,46 @@ number:
     name: "Fader 2"
     control_change: 2
     channel: 1
+    sync:
+      entity_id: media_player.office2  # phoenix / Office (MA)
+      command_throttle: 100ms
+      active_timeout: 300ms
   - platform: midi
     midi_id: midi_bus
     name: "Fader 3"
     control_change: 3
     channel: 1
+    sync:
+      entity_id: media_player.voice_bedroom_2  # Stefans Bedroom (MA)
+      command_throttle: 100ms
+      active_timeout: 300ms
   - platform: midi
     midi_id: midi_bus
     name: "Fader 4"
     control_change: 4
     channel: 1
+    sync:
+      entity_id: media_player.home_assistant_voice_0a83f8  # Luke's Room (MA)
+      command_throttle: 100ms
+      active_timeout: 300ms
   - platform: midi
     midi_id: midi_bus
     name: "Fader 5"
     control_change: 5
     channel: 1
+    sync:
+      entity_id: media_player.home_assistant_voice_0ac0ab  # Bathroom (MA)
+      command_throttle: 100ms
+      active_timeout: 300ms
   - platform: midi
     midi_id: midi_bus
     name: "Fader 6"
     control_change: 6
     channel: 1
+    sync:
+      entity_id: media_player.home_assistant_voice_0a82ae  # Headphones (MA)
+      command_throttle: 100ms
+      active_timeout: 300ms
   - platform: midi
     midi_id: midi_bus
     name: "Fader 7"

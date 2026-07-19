@@ -55,6 +55,13 @@ class SyncEngine {
   /// Reconcile only when the surface diverges from the entity by more than this
   /// many *source* units. Suppresses ±1 rounding nudges (motor hunting).
   void set_reconcile_threshold(float source_units) { this->reconcile_threshold_ = source_units; }
+  /// Echo-settle window: after WE commanded the entity, its state echo may
+  /// arrive late (e.g. Music Assistant volume round-trips in hundreds of ms).
+  /// Reconciling against a stale held follow would yank the surface back and
+  /// forth ("fighting"). Defer any follow-apply until this long after the last
+  /// emitted command; a surface that never commanded applies immediately, so
+  /// pure external changes still track live.
+  void set_settle_timeout(uint32_t ms) { this->settle_ms_ = ms; }
 
   State state() const { return this->state_; }
 
@@ -70,11 +77,13 @@ class SyncEngine {
     this->command_throttle_.submit(source_value);
   }
 
-  /// The followed entity reported a new value (target domain). While IDLE this
-  /// is applied to the surface on the next poll; while ACTIVE it is held (gated)
-  /// and reconciled when the surface goes quiet.
-  void notify_follow(float target_value) {
+  /// The followed entity reported a new value (target domain), received at
+  /// `now_ms`. While IDLE this is applied on the next poll (subject to the
+  /// settle/freshness/echo gates below); while ACTIVE it is held (gated) and
+  /// reconciled when the surface goes quiet.
+  void notify_follow(float target_value, uint32_t now_ms) {
     this->follow_target_ = target_value;
+    this->last_follow_ms_ = now_ms;
     this->has_follow_ = true;
     if (this->state_ == State::IDLE)
       this->follow_dirty_ = true;
@@ -99,15 +108,34 @@ class SyncEngine {
     if (this->command_throttle_.tick(now_ms, src_cmd)) {
       out.command = true;
       out.command_target = this->to_target_(src_cmd);
+      this->last_command_ms_ = now_ms;
+      this->has_commanded_ = true;
+      this->push_recent_cmd_(src_cmd, now_ms);
     }
 
-    // C: reconcile / live-follow (entity -> surface), only while IDLE.
-    if (this->state_ == State::IDLE && this->follow_dirty_) {
+    // C: reconcile / live-follow (entity -> surface), only while IDLE. Three
+    // gates protect against slow/laggy state echoes (e.g. Music Assistant
+    // volume, which can lag our commands by seconds):
+    //   settled — our last command is at least settle_ms old;
+    //   fresh   — the held follow was RECEIVED after our last command. A
+    //             pre-sweep follow is superseded truth: reconciling against it
+    //             would yank the surface back to its old position.
+    // A gated follow stays pending (and keeps updating) until both hold.
+    const bool settled =
+        !this->has_commanded_ || (now_ms - this->last_command_ms_) >= this->settle_ms_;
+    const bool fresh =
+        !this->has_commanded_ ||
+        static_cast<int32_t>(this->last_follow_ms_ - this->last_command_ms_) >= 0;
+    if (this->state_ == State::IDLE && this->follow_dirty_ && settled && fresh) {
       this->follow_dirty_ = false;
       const float desired = this->to_source_(this->follow_target_);
-      // Apply only on real divergence (or first-ever follow when surface unknown).
-      if (std::isnan(this->surface_source_) ||
-          std::fabs(desired - this->surface_source_) > this->reconcile_threshold_) {
+      if (this->is_recent_command_echo_(desired, now_ms)) {
+        // Third gate: the value matches something WE recently commanded — our
+        // own echo coming back (possibly of an intermediate sweep value).
+        // Never a motor move; a later echo/external change re-dirties.
+      } else if (std::isnan(this->surface_source_) ||
+                 std::fabs(desired - this->surface_source_) > this->reconcile_threshold_) {
+        // Genuine external divergence (or first-ever follow) -> re-assert.
         out.apply = true;
         out.apply_source = desired;
         this->surface_source_ = desired;  // we now know where the surface is
@@ -155,13 +183,50 @@ class SyncEngine {
   uint32_t active_timeout_ms_{300};
   uint32_t last_device_ms_{0};
 
-  // Command direction (B).
+  // Command direction (B) + echo-settle bookkeeping.
   PublishThrottle<float> command_throttle_;
+  uint32_t settle_ms_{500};
+  uint32_t last_command_ms_{0};
+  bool has_commanded_{false};
+
+  // Recently-commanded values (source domain): a follow matching one of these
+  // within reconcile_threshold_ is our own echo, never an external change.
+  // 16 slots cover ~1.6 s of a 10/s command stream; entries expire after
+  // ECHO_HORIZON_MS so a coincidentally-equal external change made much later
+  // still applies.
+  static constexpr uint8_t RECENT_CMDS = 16;
+  static constexpr uint32_t ECHO_HORIZON_MS = 5000;
+  struct RecentCmd {
+    float source;
+    uint32_t t;
+  };
+
+  void push_recent_cmd_(float source, uint32_t now_ms) {
+    this->recent_cmds_[this->recent_cmd_head_] = RecentCmd{source, now_ms};
+    this->recent_cmd_head_ = static_cast<uint8_t>((this->recent_cmd_head_ + 1) % RECENT_CMDS);
+    if (this->recent_cmd_count_ < RECENT_CMDS)
+      this->recent_cmd_count_++;
+  }
+
+  bool is_recent_command_echo_(float desired_source, uint32_t now_ms) const {
+    for (uint8_t i = 0; i < this->recent_cmd_count_; i++) {
+      const RecentCmd &c = this->recent_cmds_[i];
+      if ((now_ms - c.t) <= ECHO_HORIZON_MS &&
+          std::fabs(desired_source - c.source) <= this->reconcile_threshold_)
+        return true;
+    }
+    return false;
+  }
+
+  RecentCmd recent_cmds_[RECENT_CMDS]{};
+  uint8_t recent_cmd_head_{0};
+  uint8_t recent_cmd_count_{0};
 
   // Follow direction (C).
   bool has_follow_{false};
   bool follow_dirty_{false};
   float follow_target_{0.0f};
+  uint32_t last_follow_ms_{0};
   float reconcile_threshold_{1.0f};
 
   // Last known surface position in source units (NaN = unknown -> force apply).

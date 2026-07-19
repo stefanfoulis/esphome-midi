@@ -1,6 +1,6 @@
 #include "midi_switch.h"
 #include "../midi_component.h"
-#include "../ha_light.h"
+#include "../ha_actions.h"
 
 #include "esphome/core/defines.h"
 #include "esphome/core/log.h"
