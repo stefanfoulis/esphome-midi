@@ -78,29 +78,32 @@ def upload(port: str, lines: list[str]):
 
 
 def scheme_bcl() -> list[str]:
-    """HA control layout, one preset, channel 1.
+    """HA control layout, one preset, channel 1, single encoder group.
 
-    Faders 1-8        -> CC 1-8        (absolute, motor on)
-    Encoders g1-4     -> CC 11-18, 21-28, 31-38, 41-48 (absolute)
-      $encoder N (1-32): group g=(N-1)//8+1, enc e=(N-1)%8+1, CC=10*g+e
+    Faders 1-8            -> CC 1-8    (absolute, motor on)
+    Encoders 1-8          -> CC 11-18  (absolute; .egroups 1 = no layers)
+    Encoder pushes 1-8    -> CC 51-58  (toggleon)
+    Button rows 1+2       -> CC 91-106 (toggleon)
+    Bottom-right cluster  -> CC 107-110 (toggleon)
+    ENCODER GROUPS keys   -> CC 111-114 (toggleon; freed as buttons 57-60 by
+                             .egroups 1 -- see B-Control MIDI Impl. 1.2.9 §13.4)
+
+    .init clears every element first, so the old group 2-4 virtual encoders
+    (CC 21-48) and pushes (CC 61-88) are gone after upload.
     """
     ch = 1
     lines = ["$rev F1", "$preset", "  .name 'HA Ctrl'", "  .snapshot off",
-             "  .egroups 4", "  .init"]
+             "  .egroups 1", "  .init"]
     for n in range(1, 9):
         lines += [f"$fader {n}", f"  .easypar CC {ch} {n} 0 127 absolute", "  .motor on"]
-    for N in range(1, 33):
-        g = (N - 1) // 8 + 1
-        e = (N - 1) % 8 + 1
-        cc = 10 * g + e
-        lines += [f"$encoder {N}", f"  .easypar CC {ch} {cc} 0 127 absolute", "  .showvalue on", "  .mode bar/off"]
-    for N in range(1, 33):
-        g = (N - 1) // 8 + 1
-        p = (N - 1) % 8 + 1
-        cc = 50 + 10 * (g - 1) + p
-        lines += [f"$button {N}", f"  .easypar CC {ch} {cc} 127 0 toggleon", "  .default 0"]
+    for n in range(1, 9):
+        lines += [f"$encoder {n}", f"  .easypar CC {ch} {10 + n} 0 127 absolute", "  .showvalue on", "  .mode bar/off"]
+    for n in range(1, 9):  # push encoders (single group) -> CC 51-58
+        lines += [f"$button {n}", f"  .easypar CC {ch} {50 + n} 127 0 toggleon", "  .default 0"]
     for N in range(33, 53):  # button rows 1+2 (33-48) + bottom-right cluster (49-52) -> CC 91-110
         lines += [f"$button {N}", f"  .easypar CC {ch} {58 + N} 127 0 toggleon", "  .default 0"]
+    for i, N in enumerate(range(57, 61)):  # freed ENCODER GROUPS keys -> CC 111-114
+        lines += [f"$button {N}", f"  .easypar CC {ch} {111 + i} 127 0 toggleon", "  .default 0"]
     lines.append("$end")
     return lines
 

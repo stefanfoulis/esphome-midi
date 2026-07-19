@@ -186,129 +186,10 @@ number:
     name: "Knob G1.8"
     control_change: 18
     channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G2.1"
-    control_change: 21
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G2.2"
-    control_change: 22
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G2.3"
-    control_change: 23
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G2.4"
-    control_change: 24
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G2.5"
-    control_change: 25
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G2.6"
-    control_change: 26
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G2.7"
-    control_change: 27
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G2.8"
-    control_change: 28
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G3.1"
-    control_change: 31
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G3.2"
-    control_change: 32
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G3.3"
-    control_change: 33
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G3.4"
-    control_change: 34
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G3.5"
-    control_change: 35
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G3.6"
-    control_change: 36
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G3.7"
-    control_change: 37
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G3.8"
-    control_change: 38
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G4.1"
-    control_change: 41
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G4.2"
-    control_change: 42
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G4.3"
-    control_change: 43
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G4.4"
-    control_change: 44
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G4.5"
-    control_change: 45
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G4.6"
-    control_change: 46
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G4.7"
-    control_change: 47
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Knob G4.8"
-    control_change: 48
-    channel: 1
 
 # All buttons -> BIDIRECTIONAL switches (HA can toggle them + drive the LED).
-# Encoder pushes CC 51-88, button rows CC 91-106, cluster CC 107-110.
+# Encoder pushes CC 51-58, button rows CC 91-106, cluster CC 107-110,
+# ENCODER GROUPS keys CC 111-114 (freed as plain buttons by .egroups 1).
 switch:
   - platform: midi
     midi_id: midi_bus
@@ -357,126 +238,6 @@ switch:
     midi_id: midi_bus
     name: "Push G1.8"
     control_change: 58
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G2.1"
-    control_change: 61
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G2.2"
-    control_change: 62
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G2.3"
-    control_change: 63
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G2.4"
-    control_change: 64
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G2.5"
-    control_change: 65
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G2.6"
-    control_change: 66
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G2.7"
-    control_change: 67
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G2.8"
-    control_change: 68
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G3.1"
-    control_change: 71
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G3.2"
-    control_change: 72
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G3.3"
-    control_change: 73
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G3.4"
-    control_change: 74
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G3.5"
-    control_change: 75
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G3.6"
-    control_change: 76
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G3.7"
-    control_change: 77
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G3.8"
-    control_change: 78
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G4.1"
-    control_change: 81
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G4.2"
-    control_change: 82
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G4.3"
-    control_change: 83
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G4.4"
-    control_change: 84
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G4.5"
-    control_change: 85
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G4.6"
-    control_change: 86
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G4.7"
-    control_change: 87
-    channel: 1
-  - platform: midi
-    midi_id: midi_bus
-    name: "Push G4.8"
-    control_change: 88
     channel: 1
   # --- Channel matrix (rows above the faders) --------------------------------
   # Row 1 = Channel 1, Row 2 = Channel 2; column N = the player on fader N.
@@ -629,6 +390,28 @@ switch:
     midi_id: midi_bus
     name: "Button C4"
     control_change: 110
+    channel: 1
+  # ENCODER GROUPS keys, repurposed as plain buttons (single encoder group).
+  # Intended for playback control of the two channels (bindings TBD).
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button EG1"
+    control_change: 111
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button EG2"
+    control_change: 112
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button EG3"
+    control_change: 113
+    channel: 1
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button EG4"
+    control_change: 114
     channel: 1
 
 # Manual resync: force-push every control's current value to the device.
