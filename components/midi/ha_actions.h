@@ -121,6 +121,17 @@ inline void ha_media_play(const std::string &entity) {
   api::global_api_server->send_homeassistant_action(req);
 }
 
+/// media_player.media_pause: pause a playing player/group.
+inline void ha_media_pause(const std::string &entity) {
+  api::HomeassistantActionRequest req;
+  req.service = StringRef("media_player.media_pause");
+  req.data.init(1);
+  auto &kv_e = req.data.emplace_back();
+  kv_e.key = StringRef("entity_id");
+  kv_e.value = StringRef(entity);
+  api::global_api_server->send_homeassistant_action(req);
+}
+
 #endif  // USE_API_HOMEASSISTANT_SERVICES
 
 }  // namespace midi

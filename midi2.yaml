@@ -398,6 +398,9 @@ switch:
     name: "Button EG1"
     control_change: 111
     channel: 1
+    # Play/pause Channel 1; LED = channel playing.
+    sync:
+      entity_id: media_player.channel_1
   - platform: midi
     midi_id: midi_bus
     name: "Button EG2"
@@ -408,6 +411,9 @@ switch:
     name: "Button EG3"
     control_change: 113
     channel: 1
+    # Play/pause Channel 2; LED = channel playing.
+    sync:
+      entity_id: media_player.channel_2
   - platform: midi
     midi_id: midi_bus
     name: "Button EG4"

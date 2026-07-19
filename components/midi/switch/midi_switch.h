@@ -45,6 +45,12 @@ class MidiSwitch : public switch_::Switch, public MidiMessageListener {
     this->sync_entity_ = entity;
     this->has_sync_ = true;
   }
+  /// Playback kind (entity_id is a media_player): press = play/pause the
+  /// player — CC >= 64 means "want playing" -> media_play, < 64 -> media_pause
+  /// — and the LED follows `state == playing`. Because the LED write also sets
+  /// the BCF's internal toggle state, a press always emits the correct
+  /// *desired* state (LED on/playing -> press sends 0 -> pause).
+  void set_sync_playback(bool v) { this->sync_playback_ = v; }
   void set_sync_group(const std::string &leader, const std::string &member) {
     this->sync_entity_ = leader;
     this->sync_member_ = member;
@@ -163,7 +169,8 @@ class MidiSwitch : public switch_::Switch, public MidiMessageListener {
 
   bool has_sync_{false};
   bool sync_group_{false};
-  std::string sync_entity_;  // light entity, or group leader ("channel")
+  bool sync_playback_{false};
+  std::string sync_entity_;  // light/media_player entity, or group leader ("channel")
   std::string sync_member_;  // group kind: the player this button assigns
   // Hybrid truth inputs (group kind): membership is the slow assignment
   // signal; the two active_queue values form the fast "claimed elsewhere"

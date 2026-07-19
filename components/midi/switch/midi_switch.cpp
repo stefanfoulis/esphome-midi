@@ -39,7 +39,16 @@ void MidiSwitch::write_state(bool state) {
 void MidiSwitch::command_(bool on) {
 #ifdef USE_API_HOMEASSISTANT_SERVICES
   if (!this->sync_group_) {
-    ha_light_on_off(this->sync_entity_, on);
+    if (this->sync_playback_) {
+      // Play/pause button: the toggleon CC already encodes the desired state.
+      if (on) {
+        ha_media_play(this->sync_entity_);
+      } else {
+        ha_media_pause(this->sync_entity_);
+      }
+    } else {
+      ha_light_on_off(this->sync_entity_, on);
+    }
     return;
   }
   // Every group command for this player supersedes any deferred join/play
@@ -125,6 +134,16 @@ void MidiSwitch::force_apply_(bool on) {
 }
 
 void MidiSwitch::on_follow_state_(const std::string &state) {
+  if (this->sync_playback_) {
+    // LED = actively playing. buffering is a transient playing state; paused/
+    // idle/off/standby are all "not playing"; unknown/unavailable: no change.
+    if (state == "playing" || state == "buffering") {
+      this->apply_follow_(true);
+    } else if (state == "paused" || state == "idle" || state == "off" || state == "standby") {
+      this->apply_follow_(false);
+    }
+    return;
+  }
   if (state == "on") {
     this->apply_follow_(true);
   } else if (state == "off") {
