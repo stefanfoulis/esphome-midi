@@ -26,6 +26,7 @@ number:
       # source_range: [0, 127]     # defaults to the number's min/max
       command_throttle: 100ms      # max command rate, surface -> light
       active_timeout: 300ms        # quiet window before reconcile on release
+      # settle_timeout: 500ms      # wait after our last command before reconcile
       # reconcile_threshold: 1     # min source-units divergence to re-drive
       # on_off: true               # default: true for brightness, else false
 ```
@@ -33,9 +34,10 @@ number:
 Behaviour: physical move / UI drag → `light.turn_on brightness=…`
 (value 0 → `light.turn_off`); external light change → the motor/LED ring is
 re-asserted, but **gated while you are moving the surface** and reconciled when
-it goes quiet. Two surfaces mapped to the same light stay mirrored through the
-light (the entity is the single source of truth). Multiple surfaces / lights:
-repeat the block per number.
+it goes quiet. Reconcile is causal: it waits for state echoes of our own
+commands (freshness + recent-command matching), so laggy entities (MA volume)
+never yank the surface back. Two surfaces mapped to the same light stay
+mirrored through the light (the entity is the single source of truth).
 
 **Color temperature ("warmth") knobs:** follow/command `color_temp_kelvin` with
 an **inverted** `target_range` so knob-up = warmer (kelvin down). With
@@ -65,10 +67,10 @@ off/unavailable the attribute is absent and the fader simply holds position:
       active_timeout: 300ms
 ```
 
-**Buttons (`switch` platform):** a `sync:` block binds a button to a light —
-press → `light.turn_on`/`turn_off`, and the light's state drives the LED (and
-the BCF `toggleon` button's internal state, so the next press always sends the
-correct desired state):
+**Buttons (`switch` platform, light form):** a `sync:` block binds a button to
+a light — press → `light.turn_on`/`turn_off`, and the light's state drives the
+LED (and the BCF `toggleon` button's internal state, so the next press always
+sends the correct desired state):
 
 ```yaml
 switch:
@@ -81,13 +83,63 @@ switch:
       entity_id: light.office_ceiling_2_office_ceiling_light
 ```
 
+**Channel matrix (`switch` platform, group form):** bind a button to a
+(player, channel) pair, where the channel is a Music Assistant group player.
+Press = assign the player to that channel (firmware sends `unjoin`, then
+`join` ~500 ms later so a channel switch is a clean move); pressing the lit
+button = unassign (`unjoin`). LED = the player appears in the channel's
+`group_members` attribute, so both rows converge from MA truth with no
+cross-button logic. LED feedback + robustness under rapid presses:
+
+- **pending blink:** from press until the change is confirmed, the pressed
+  button's LED blinks at ~2 Hz; it goes solid as soon as the channel's
+  `group_members` echo matches the intent (or at the 2 s truth re-assert).
+  Blink = in flight, solid = confirmed truth. While blinking, a press means
+  "invert my intent" (the raw toggle value is meaningless mid-flight);
+- **optimistic cross-row clear:** pressing a row immediately darkens the other
+  row's LED for that player (with its own 2 s truth re-assert as safety net),
+  instead of waiting 1-2 s for MA's state echo;
+- any press for a player cancels every other button's deferred join for that
+  player (last press wins — at most one join in flight per player);
+- ~2 s after every press the firmware force-writes the membership truth to
+  the LED, so a press whose command changed nothing (cancelled or MA-rejected)
+  can never leave a stale LED. The assert is causal: only truth received
+  AFTER the press is asserted — if MA's echo is still in flight at the
+  deadline, the assert re-arms once (blink continues) instead of flipping the
+  LED backwards with pre-press state.
+
+`resume_on_join: true` additionally wakes a paused channel after joining —
+MA pauses a group when its last member leaves, so "tuning in" resumes it.
+
+```yaml
+switch:
+  - platform: midi
+    midi_id: midi_bus
+    name: "Button R1.1"      # row 1 = Channel 1, column 1 = Diningroom
+    control_change: 91
+    channel: 1
+    sync:
+      group_leader: media_player.channel_1
+      group_member: media_player.voice_kitchen
+      resume_on_join: true
+```
+
+NOTE: keep the channel syncgroups in MA **without fixed default members**
+(Music Assistant → Settings → Players) — a fixed member always shows in
+`group_members`, so its LED would stay lit even after moving the player away.
+For true "radio channel" behaviour (stream keeps playing while no room is
+tuned in), add a permanent DUMMY member per channel that has no audio output
+(e.g. a headless `squeezelite -o null` instance on the MA host) — it has no
+matrix button, so it does not affect the LEDs.
+
 **Per-device prerequisite (one-time, manual):** Settings → Devices & Services →
 ESPHome → the device → Configure → **"Allow the device to perform Home
 Assistant actions"** (`allow_service_calls`). Without it HA silently rejects the
-light commands. The `sync:` block requires the `api:` component (validated at
+service calls. The `sync:` block requires the `api:` component (validated at
 compile time).
 
-Scope: light entities (on/off + brightness + color temp) and media_player
-volume. The pure sync logic (`SyncEngine`) is host-unit-tested in
-`tests/test_sync_engine.cpp`. See `plan.md` ("Part 2") and `docs/` for the full
-design and the deferred motorized-fader snapshot reconcile (Phase D).
+Scope: light entities (on/off + brightness + color temp), media_player volume,
+and MA channel-group assignment. The pure sync logic (`SyncEngine`,
+`group_membership.h`) is host-unit-tested in `tests/`. See `plan.md` ("Part 2")
+and `docs/` for the full design and the deferred motorized-fader snapshot
+reconcile (Phase D).

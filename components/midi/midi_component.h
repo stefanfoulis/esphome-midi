@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "esphome/core/component.h"
@@ -25,6 +26,9 @@ class MidiMessageListener {
   // throttle override these; others keep the no-ops.
   virtual void set_publish_throttle(uint32_t interval_ms) {}
   virtual void loop_publish(uint32_t now_ms) {}
+  // Group-matrix coordination: cancel any deferred join this entity holds for
+  // `member` (another button just took over that player). Default no-op.
+  virtual void cancel_group_command(const std::string &member) {}
 };
 
 class MidiConnectionListener {
@@ -68,6 +72,19 @@ class MidiComponent : public Component, public uart::UARTDevice {
   void send_note_on(uint8_t channel, uint8_t note, uint8_t velocity);
   void send_note_off(uint8_t channel, uint8_t note, uint8_t velocity);
   void send_program_change(uint8_t channel, uint8_t program);
+
+  // Group-matrix coordination: broadcast "another button took over `member`"
+  // to every listener except the presser (see
+  // MidiMessageListener::cancel_group_command). Receivers drop their deferred
+  // join/play (at most ONE join in flight per player) and optimistically clear
+  // their LED, so rapid presses across the channel rows cannot race into dual
+  // membership or stale-lit LEDs.
+  void cancel_group_commands(const std::string &member, MidiMessageListener *except = nullptr) {
+    for (auto *listener : this->message_listeners_) {
+      if (listener != except)
+        listener->cancel_group_command(member);
+    }
+  }
 
   // Force-push every output entity's current value to the device — manual
   // resync after the device was power-cycled out from under us.

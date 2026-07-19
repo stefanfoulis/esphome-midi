@@ -1,8 +1,10 @@
 #include "midi_switch.h"
 #include "../midi_component.h"
 #include "../ha_actions.h"
+#include "../group_membership.h"
 
 #include "esphome/core/defines.h"
+#include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 
 #ifdef USE_API
@@ -13,36 +15,106 @@ namespace esphome::midi {
 
 static const char *const TAG = "midi.switch";
 
+// Gap between unjoin and join on a channel move: the unjoin must be processed
+// by HA/MA first, otherwise the join lands while the player is still in the
+// old group and the pair can race into "unjoined from the new group". 500ms
+// gives MA headroom even when rapid presses queue several unjoins.
+static const uint32_t MOVE_JOIN_DELAY_MS = 500;
+// After a press, force-write the last known membership truth to the LED —
+// long enough for the join + MA's group_members echo to land first.
+static const uint32_t TRUTH_ASSERT_DELAY_MS = 2000;
+
 void MidiSwitch::write_state(bool state) {
-  // A write from HA (UI toggle / automation). Drive the LED + state, and when
-  // bound to a light, command it too (the switch entity IS the button).
+  // A write from HA (UI toggle / automation). Drive the LED + state, and
+  // command the bound light / group membership (the switch entity IS the
+  // button).
   if (this->parent_ != nullptr) {
     this->parent_->send_control_change(this->channel_, this->cc_, state ? 127 : 0);
   }
   this->publish_state(state);
   if (this->has_sync_)
-    this->command_light_(state);
+    this->command_(state);
 }
 
-void MidiSwitch::command_light_(bool on) {
+void MidiSwitch::command_(bool on) {
 #ifdef USE_API_HOMEASSISTANT_SERVICES
-  ha_light_on_off(this->sync_entity_, on);
+  if (!this->sync_group_) {
+    ha_light_on_off(this->sync_entity_, on);
+    return;
+  }
+  // Every group command for this player supersedes any deferred join/play
+  // held by any OTHER matrix button — last press wins. The presser is
+  // excluded: its own pending state is set below.
+  if (this->parent_ != nullptr)
+    this->parent_->cancel_group_commands(this->sync_member_, this);
+  this->intent_on_ = on;
+  if (on) {
+    // Channel assign / move: detach from any current group first, then join
+    // the target channel once the unjoin has settled.
+    ha_media_unjoin(this->sync_member_);
+    this->pending_join_ = true;
+    this->pending_join_at_ = millis() + MOVE_JOIN_DELAY_MS;
+  } else {
+    // Unassign: just detach; drop a not-yet-fired join from a re-press.
+    this->pending_join_ = false;
+    this->pending_play_ = false;
+    ha_media_unjoin(this->sync_member_);
+  }
+  // Pending indicator: blink until truth confirms the intent (or the assert
+  // below settles it). First toggle fires on the next loop.
+  this->blink_ = true;
+  this->blink_next_at_ = millis();
+  // Heal the LED if the command ends up changing nothing. Freshness reference
+  // for the assert: only truth received after this moment may be asserted.
+  this->command_at_ = millis();
+  this->assert_rearmed_ = false;
+  this->pending_assert_ = true;
+  this->pending_assert_at_ = millis() + TRUTH_ASSERT_DELAY_MS;
 #else
   ESP_LOGW(TAG, "sync command requires api: homeassistant_services");
 #endif
 }
 
-void MidiSwitch::on_follow_state_(const std::string &state) {
-  bool on;
-  if (state == "on") {
-    on = true;
-  } else if (state == "off") {
-    on = false;
-  } else {
-    return;  // unknown / unavailable: leave the LED alone
-  }
+void MidiSwitch::cancel_group_command(const std::string &member) {
+  if (!this->sync_group_ || this->sync_member_ != member)
+    return;
+  // Another button took over this player. Drop everything in flight and
+  // optimistically clear the LED right away (the old row going dark is the
+  // immediate feedback for a channel move); the truth re-assert below brings
+  // it back if the takeover ends up not happening.
+  this->pending_join_ = false;
+  this->pending_play_ = false;
+  this->blink_ = false;
+  this->force_apply_(false);
+  this->command_at_ = millis();  // freshness reference: the takeover moment
+  this->assert_rearmed_ = false;
+  this->pending_assert_ = true;
+  this->pending_assert_at_ = millis() + TRUTH_ASSERT_DELAY_MS;
+}
+
+void MidiSwitch::send_join_() {
+#ifdef USE_API_HOMEASSISTANT_SERVICES
+  ha_media_join(this->sync_entity_, this->sync_member_);
+#endif
+}
+
+void MidiSwitch::send_play_() {
+#ifdef USE_API_HOMEASSISTANT_SERVICES
+  ha_media_play(this->sync_entity_);
+#endif
+}
+
+void MidiSwitch::on_leader_state_(const std::string &state) {
+  this->leader_paused_ = (state == "paused");
+}
+
+void MidiSwitch::apply_follow_(bool on) {
   if (this->follow_synced_ && this->state == on)
     return;  // already aligned — skip the redundant LED write
+  this->force_apply_(on);
+}
+
+void MidiSwitch::force_apply_(bool on) {
   this->follow_synced_ = true;
   // Follow-write: LED + state only, never a command (no loop; the BCF sets its
   // internal toggle state from the incoming CC and does not echo it).
@@ -52,14 +124,61 @@ void MidiSwitch::on_follow_state_(const std::string &state) {
   this->publish_state(on);
 }
 
+void MidiSwitch::on_follow_state_(const std::string &state) {
+  if (state == "on") {
+    this->apply_follow_(true);
+  } else if (state == "off") {
+    this->apply_follow_(false);
+  }
+  // unknown / unavailable: leave the LED alone
+}
+
+void MidiSwitch::on_follow_members_(const std::string &members_repr) {
+  // Empty payload (attribute briefly absent) is a valid "not a member".
+  const bool on = group_contains(members_repr, this->sync_member_);
+  this->truth_on_ = on;
+  this->have_truth_ = true;
+  this->truth_at_ = millis();
+  if (this->blink_) {
+    // Waiting for confirmation: only a truth matching the intent ends the
+    // blink (this leader's group_members can change for OTHER columns too).
+    // A non-matching truth keeps blinking until it matches or the assert
+    // deadline settles it.
+    if (on == this->intent_on_) {
+      this->blink_ = false;
+      this->pending_assert_ = false;
+      this->force_apply_(on);
+    }
+    return;
+  }
+  // Not blinking: this fresh echo IS the truth the assert was waiting for —
+  // disarm it (avoids a redundant force-write at the deadline) and follow.
+  this->pending_assert_ = false;
+  this->apply_follow_(on);
+}
+
 void MidiSwitch::setup_sync() {
   if (!this->has_sync_)
     return;
 #ifdef USE_API_HOMEASSISTANT_STATES
-  api::global_api_server->subscribe_home_assistant_state(
-      this->sync_entity_, optional<std::string>(),
-      [this](StringRef state) { this->on_follow_state_(state.str()); });
-  ESP_LOGCONFIG(TAG, "  Sync: following '%s'", this->sync_entity_.c_str());
+  if (this->sync_group_) {
+    // LED truth: is our player among the channel's group members?
+    api::global_api_server->subscribe_home_assistant_state(
+        this->sync_entity_, optional<std::string>(std::string("group_members")),
+        [this](StringRef value) { this->on_follow_members_(value.str()); });
+    if (this->resume_on_join_) {
+      // Track the channel's play state so a join can wake a paused channel.
+      api::global_api_server->subscribe_home_assistant_state(
+          this->sync_entity_, optional<std::string>(),
+          [this](StringRef state) { this->on_leader_state_(state.str()); });
+    }
+    ESP_LOGCONFIG(TAG, "  Sync: '%s' in group '%s'", this->sync_member_.c_str(), this->sync_entity_.c_str());
+  } else {
+    api::global_api_server->subscribe_home_assistant_state(
+        this->sync_entity_, optional<std::string>(),
+        [this](StringRef state) { this->on_follow_state_(state.str()); });
+    ESP_LOGCONFIG(TAG, "  Sync: following '%s'", this->sync_entity_.c_str());
+  }
 #else
   ESP_LOGW(TAG, "sync requires api: homeassistant_states");
 #endif

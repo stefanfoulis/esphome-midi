@@ -478,36 +478,64 @@ switch:
     name: "Push G4.8"
     control_change: 88
     channel: 1
+  # --- Channel matrix (rows above the faders) --------------------------------
+  # Row 1 = Channel 1, Row 2 = Channel 2; column N = the player on fader N.
+  # Press: assign the player to that channel (unjoin -> join). Press the lit
+  # button: unassign. LED = membership in the channel's group_members.
   - platform: midi
     midi_id: midi_bus
     name: "Button R1.1"
     control_change: 91
     channel: 1
+    sync:
+      group_leader: media_player.channel_1
+      group_member: media_player.voice_kitchen  # Diningroom
+      resume_on_join: true
   - platform: midi
     midi_id: midi_bus
     name: "Button R1.2"
     control_change: 92
     channel: 1
+    sync:
+      group_leader: media_player.channel_1
+      group_member: media_player.office2  # phoenix
+      resume_on_join: true
   - platform: midi
     midi_id: midi_bus
     name: "Button R1.3"
     control_change: 93
     channel: 1
+    sync:
+      group_leader: media_player.channel_1
+      group_member: media_player.voice_bedroom_2  # Stefans Bedroom
+      resume_on_join: true
   - platform: midi
     midi_id: midi_bus
     name: "Button R1.4"
     control_change: 94
     channel: 1
+    sync:
+      group_leader: media_player.channel_1
+      group_member: media_player.home_assistant_voice_0a83f8  # Luke's Room
+      resume_on_join: true
   - platform: midi
     midi_id: midi_bus
     name: "Button R1.5"
     control_change: 95
     channel: 1
+    sync:
+      group_leader: media_player.channel_1
+      group_member: media_player.home_assistant_voice_0ac0ab  # Bathroom
+      resume_on_join: true
   - platform: midi
     midi_id: midi_bus
     name: "Button R1.6"
     control_change: 96
     channel: 1
+    sync:
+      group_leader: media_player.channel_1
+      group_member: media_player.home_assistant_voice_0a82ae  # Headphones
+      resume_on_join: true
   - platform: midi
     midi_id: midi_bus
     name: "Button R1.7"
@@ -523,31 +551,55 @@ switch:
     name: "Button R2.1"
     control_change: 99
     channel: 1
+    sync:
+      group_leader: media_player.channel_2
+      group_member: media_player.voice_kitchen  # Diningroom
+      resume_on_join: true
   - platform: midi
     midi_id: midi_bus
     name: "Button R2.2"
     control_change: 100
     channel: 1
+    sync:
+      group_leader: media_player.channel_2
+      group_member: media_player.office2  # phoenix
+      resume_on_join: true
   - platform: midi
     midi_id: midi_bus
     name: "Button R2.3"
     control_change: 101
     channel: 1
+    sync:
+      group_leader: media_player.channel_2
+      group_member: media_player.voice_bedroom_2  # Stefans Bedroom
+      resume_on_join: true
   - platform: midi
     midi_id: midi_bus
     name: "Button R2.4"
     control_change: 102
     channel: 1
+    sync:
+      group_leader: media_player.channel_2
+      group_member: media_player.home_assistant_voice_0a83f8  # Luke's Room
+      resume_on_join: true
   - platform: midi
     midi_id: midi_bus
     name: "Button R2.5"
     control_change: 103
     channel: 1
+    sync:
+      group_leader: media_player.channel_2
+      group_member: media_player.home_assistant_voice_0ac0ab  # Bathroom
+      resume_on_join: true
   - platform: midi
     midi_id: midi_bus
     name: "Button R2.6"
     control_change: 104
     channel: 1
+    sync:
+      group_leader: media_player.channel_2
+      group_member: media_player.home_assistant_voice_0a82ae  # Headphones
+      resume_on_join: true
   - platform: midi
     midi_id: midi_bus
     name: "Button R2.7"

@@ -14,16 +14,27 @@ namespace esphome::midi {
 ///          device, driving the physical button's LED. write_state() only fires
 ///          on HA/automation writes, so there is no receive->send loop.
 ///
-/// Optional `sync:`: bind the button to a Home Assistant light.
-///   - Press (incoming CC): >= 64 -> light.turn_on, < 64 -> light.turn_off.
-///     The BCF buttons are BCL `toggleon` (alternate 127/0) and incoming CC
-///     values set their internal toggle state + LED — so the follow-writes
-///     below keep the button's own idea of the state aligned, and each press
-///     emits the correct *desired* state (no blind toggle).
-///   - Follow (light state changed by anyone): drive the LED + switch state.
-///     Follow-writes never command, so there is no loop; the BCF does not echo
-///     LED writes back.
-/// No state machine / throttle needed: presses are discrete, nothing motorized.
+/// Optional `sync:` — two kinds:
+///
+/// LIGHT (`entity_id:`): bind the button to a light.
+///   Press: >= 64 -> light.turn_on, < 64 -> light.turn_off. The BCF buttons
+///   are BCL `toggleon` (alternate 127/0) and incoming CC values set their
+///   internal toggle state + LED — so the follow-writes keep the button's own
+///   idea of the state aligned, and each press emits the correct *desired*
+///   state (no blind toggle).
+///   Follow: the light's on/off state drives the LED + switch state.
+///
+/// GROUP (`group_leader:` + `group_member:`): channel-matrix button — assign
+/// `group_member` (a media player) to `group_leader`'s (a Music Assistant
+/// group player / "channel") sync group.
+///   Press ON:  unjoin(member), then join(leader, member) after a short delay
+///              (the unjoin must land first so a channel switch is a clean
+///              move; firing both at once races inside HA/MA).
+///   Press OFF: unjoin(member) — the player syncs to nothing.
+///   Follow: LED = `group_member` appears in `group_leader`'s `group_members`
+///           attribute. Both rows' LEDs converge from MA truth, so switching
+///           channels needs no cross-button coordination in firmware.
+/// Follow-writes never command; the BCF does not echo LED writes.
 class MidiSwitch : public switch_::Switch, public MidiMessageListener {
  public:
   void set_parent(MidiComponent *parent) { this->parent_ = parent; }
@@ -34,14 +45,34 @@ class MidiSwitch : public switch_::Switch, public MidiMessageListener {
     this->sync_entity_ = entity;
     this->has_sync_ = true;
   }
+  void set_sync_group(const std::string &leader, const std::string &member) {
+    this->sync_entity_ = leader;
+    this->sync_member_ = member;
+    this->sync_group_ = true;
+    this->has_sync_ = true;
+  }
+  /// Group kind: after a join, if the channel is paused (e.g. MA paused it
+  /// when its group emptied), send media_player.play — "tuning in wakes the
+  /// channel".
+  void set_sync_resume_on_join(bool v) { this->resume_on_join_ = v; }
+
+  /// Another button just took over this player: drop deferred join/play, stop
+  /// the pending blink, optimistically clear the LED and schedule a truth
+  /// re-assert (heals if the takeover ends up failing). Defined in the .cpp.
+  void cancel_group_command(const std::string &member) override;
 
   void handle_message(const MidiMessage &msg) override {
     if (msg.type == MidiMessageType::CONTROL_CHANGE && msg.data1 == this->cc_ &&
         msg.channel == this->channel_ - 1) {
-      const bool on = msg.data2 >= 64;
+      bool on = msg.data2 >= 64;
+      // While a change is in flight the blink writes scramble the BCF's
+      // internal toggle phase, so the raw value is meaningless: a press during
+      // the pending window always means "invert my current intent".
+      if (this->sync_group_ && this->blink_)
+        on = !this->intent_on_;
       this->throttle_.submit(on);
       if (this->has_sync_)
-        this->command_light_(on);
+        this->command_(on);
     }
   }
 
@@ -51,8 +82,8 @@ class MidiSwitch : public switch_::Switch, public MidiMessageListener {
     }
   }
 
-  // Subscribe to the bound light's state. Defined in the .cpp where the API
-  // headers are available; no-op when `sync:` is absent.
+  // Subscribe to the bound entity (light state or leader group_members).
+  // Defined in the .cpp where the API headers are available.
   void setup_sync() override;
 
   void set_publish_throttle(uint32_t interval_ms) override { this->throttle_.set_interval(interval_ms); }
@@ -60,6 +91,50 @@ class MidiSwitch : public switch_::Switch, public MidiMessageListener {
     bool out;
     if (this->throttle_.tick(now_ms, out))
       this->publish_state(out);
+    // Deferred join of a channel move (see command_ in the .cpp).
+    if (this->pending_join_ && static_cast<int32_t>(now_ms - this->pending_join_at_) >= 0) {
+      this->pending_join_ = false;
+      this->send_join_();
+      if (this->resume_on_join_ && this->leader_paused_) {
+        // Give MA time to apply the membership before resuming playback,
+        // otherwise play can land on a still-empty group and re-pause.
+        this->pending_play_ = true;
+        this->pending_play_at_ = now_ms + 400;
+      }
+    }
+    if (this->pending_play_ && static_cast<int32_t>(now_ms - this->pending_play_at_) >= 0) {
+      this->pending_play_ = false;
+      this->send_play_();
+    }
+    // Truth re-assert: a press whose command changed nothing (cancelled join,
+    // rejected call) produces NO follow event, so the optimistic press-LED
+    // would stay wrong forever. Force-write the last known truth once the
+    // dust settles — but only truth RECEIVED AFTER the press: asserting
+    // pre-press truth while MA's echo is still in flight (>2 s under churn)
+    // would flip the LED backwards and then forwards again. With only stale
+    // truth at the deadline, re-arm once (keep blinking — honestly still in
+    // flight) and settle at the second deadline regardless.
+    if (this->pending_assert_ && static_cast<int32_t>(now_ms - this->pending_assert_at_) >= 0) {
+      const bool fresh = static_cast<int32_t>(this->truth_at_ - this->command_at_) >= 0;
+      if (!fresh && !this->assert_rearmed_ && this->have_truth_) {
+        this->assert_rearmed_ = true;
+        this->pending_assert_at_ = now_ms + 2000;
+      } else {
+        this->pending_assert_ = false;
+        this->blink_ = false;
+        if (this->have_truth_)
+          this->force_apply_(this->truth_on_);
+      }
+    }
+    // Pending indicator: blink the LED (~2 Hz) while a group change is in
+    // flight — from press until the group_members echo matches the intent or
+    // the truth re-assert fires. LED only; the switch state holds the intent.
+    if (this->blink_ && static_cast<int32_t>(now_ms - this->blink_next_at_) >= 0) {
+      this->blink_state_ = !this->blink_state_;
+      this->blink_next_at_ = now_ms + 250;
+      if (this->parent_ != nullptr)
+        this->parent_->send_control_change(this->channel_, this->cc_, this->blink_state_ ? 127 : 0);
+    }
   }
 
  protected:
@@ -67,8 +142,14 @@ class MidiSwitch : public switch_::Switch, public MidiMessageListener {
   void write_state(bool state) override;
 
   // Sync internals (midi_switch.cpp).
-  void command_light_(bool on);          ///< press -> light.turn_on/off
+  void command_(bool on);                ///< press -> light on/off or join/unjoin
+  void send_join_();                     ///< deferred media_player.join
+  void send_play_();                     ///< deferred media_player.play (resume)
   void on_follow_state_(const std::string &state);
+  void on_follow_members_(const std::string &members_repr);
+  void on_leader_state_(const std::string &state);
+  void apply_follow_(bool on);           ///< LED + state, never commands (deduped)
+  void force_apply_(bool on);            ///< LED + state, bypasses the dedupe
 
   MidiComponent *parent_{nullptr};
   uint8_t cc_{0};
@@ -76,8 +157,28 @@ class MidiSwitch : public switch_::Switch, public MidiMessageListener {
   PublishThrottle<bool> throttle_;
 
   bool has_sync_{false};
-  std::string sync_entity_;
+  bool sync_group_{false};
+  std::string sync_entity_;  // light entity, or group leader ("channel")
+  std::string sync_member_;  // group kind: the player this button assigns
   bool follow_synced_{false};  // first follow-write always asserts the LED
+  bool resume_on_join_{false};
+  bool leader_paused_{false};  // last seen channel state == "paused"
+  bool pending_join_{false};
+  uint32_t pending_join_at_{0};
+  bool pending_play_{false};
+  uint32_t pending_play_at_{0};
+  bool pending_assert_{false};
+  uint32_t pending_assert_at_{0};
+  bool assert_rearmed_{false};  // stale-truth deadline already extended once
+  bool have_truth_{false};      // a group_members follow has been seen
+  bool truth_on_{false};        // last known membership truth
+  uint32_t truth_at_{0};        // when the last follow was received
+  uint32_t command_at_{0};      // when this button last commanded / was taken over
+  // Pending indicator (group kind).
+  bool blink_{false};        // a change is in flight -> LED blinks
+  bool blink_state_{false};  // current blink phase
+  uint32_t blink_next_at_{0};
+  bool intent_on_{false};    // what the last press wanted (join vs unjoin)
 };
 
 }  // namespace esphome::midi
