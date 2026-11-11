@@ -37,6 +37,11 @@ CONFIG_SCHEMA = (
     .extend(cv.COMPONENT_SCHEMA)
 )
 
+# MIDI is fixed at 31250 baud, 8N1.
+FINAL_VALIDATE_SCHEMA = uart.final_validate_device_schema(
+    "midi", baud_rate=31250, data_bits=8, parity="NONE", stop_bits=1
+)
+
 
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])

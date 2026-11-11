@@ -48,7 +48,6 @@ void MidiComponent::dump_config() {
   if (this->active_sensing_timeout_ms_ > 0) {
     ESP_LOGCONFIG(TAG, "  Active sensing timeout: %ums", this->active_sensing_timeout_ms_);
   }
-  this->check_uart_settings(31250);
 }
 
 void MidiComponent::send_control_change(uint8_t channel, uint8_t controller, uint8_t value) {
