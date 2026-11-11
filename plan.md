@@ -10,10 +10,11 @@ Build a custom ESPHome external component that:
 
 ## Development Environment
 
-- **ESPHome source checkout**: `<repo>` (version 2026.5.3)
-- **Project directory**: ``
 - **Python tooling**: `uv` (run commands with `uv run`)
-- **Compile command**: `cd <repo> && uv run esphome compile midi/midi2.yaml`
+- **Compile command**: `uv run esphome compile examples/midi2.yaml`
+- **Layout note**: this plan predates the repository layout; paths below written as
+  `midi/...` now live at the repository root (`components/`, `tests/`, `test_compile/`,
+  `docs/`), and `midi/midi2.yaml` is `examples/midi2.yaml`.
 - **C++ test tooling**: cmake + GoogleTest (fetched via FetchContent)
 - **OS**: Linux
 

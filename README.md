@@ -1,11 +1,35 @@
-Project to integrate midi control surfaces to home-assistant to control stuff.
+# esphome-midi
 
-The plan is to use a midi device (Behringer BFC2000) with a esphome microcontroller (Seeed Studio esp32c6) with https://github.com/muxa/esphome-midi/ for the integration.
+An ESPHome external component that connects MIDI control surfaces to Home
+Assistant over a UART MIDI port (5-pin DIN, 31250 baud), with MIDI in and out.
+Built for a Behringer BCF2000 on a Seeed Studio XIAO ESP32-C6 (ESP-IDF); wiring in
+[`docs/hardware-wiring.md`](docs/hardware-wiring.md). `examples/midi2.yaml` is a
+complete device config.
 
-to compile:
+## Using the component
+
+Reference a released version (git tag) from the device config:
+
+```yaml
+external_components:
+  - source: github://stefanfoulis/esphome-midi@v0.1.0
+    components: [midi]
 ```
-uv run esphome compile midi2.yaml
+
+The `@…` ref selects what gets built. A tag is a fixed version, so ESPHome's
+default daily `refresh` is fine. A branch (`@main`) moves; add `refresh: 0s` to
+fetch it on every build.
+
+## Developing
+
+```sh
+uv run esphome compile examples/midi2.yaml   # builds against ./components
+uv run esphome run examples/midi2.yaml       # build and flash (OTA or USB)
+cd tests && cmake -B build && cmake --build build && ctest --test-dir build
 ```
+
+`examples/secrets.yaml` (gitignored) needs `wifi_ssid`, `wifi_password` and
+`midi2_encryption_key`.
 
 ## HA value sync (`sync:` on a `midi` number)
 

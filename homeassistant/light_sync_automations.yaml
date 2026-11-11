@@ -2,10 +2,10 @@
 # RETIRED 2026-06-30 — superseded by Part 2 firmware sync (the `sync:` block on
 # the `midi` number platform). These 3 automations were REMOVED from the live
 # HA instance; the bidirectional surface<->light sync now runs on-device in
-# midi2.yaml (Fader 1 + Knob G1.1 -> light.office_ceiling_2_office_ceiling_light).
+# examples/midi2.yaml (Fader 1 + Knob G1.1 -> light.office_ceiling_2_office_ceiling_light).
 # Kept here only as the historical record of the HA-automation-engine approach
-# and the reasoning behind the throttle/gate (see midi/docs/surface-sync-direct.md
-# and the "Part 2" section of midi/plan.md). DO NOT re-add these while the
+# and the reasoning behind the throttle/gate (see docs/surface-sync-direct.md
+# and the "Part 2" section of plan.md). DO NOT re-add these while the
 # firmware sync is active — they would double-drive the light.
 # ============================================================================
 

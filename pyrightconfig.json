@@ -3,11 +3,10 @@
   "venv": ".venv",
   "pythonVersion": "3.13",
   "include": [
-    "midi/components",
-    "main.py"
+    "components"
   ],
   "exclude": [
-    "midi/.esphome",
+    "**/.esphome",
     ".venv"
   ],
   "reportMissingImports": true,

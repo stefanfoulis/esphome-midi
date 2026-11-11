@@ -20,9 +20,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-MIDI_DIR="${PROJECT_ROOT}/midi"
-BUILD_DIR="${MIDI_DIR}/.esphome/build/midi2"
-IDEDATA="${MIDI_DIR}/.esphome/idedata/midi2.json"
+EXAMPLE_DIR="${PROJECT_ROOT}/examples"
+BUILD_DIR="${EXAMPLE_DIR}/.esphome/build/midi2"
+IDEDATA="${EXAMPLE_DIR}/.esphome/idedata/midi2.json"
 LOCAL_BIN="${HOME}/.local/bin"
 PIO="${HOME}/.platformio/penv/bin/pio"
 
@@ -95,7 +95,7 @@ step 4 "compile_commands.json (PlatformIO compiledb)"
 
 if [ ! -f "${IDEDATA}" ]; then
     echo "  No build found — running ESPHome compile to bootstrap..."
-    uv run esphome compile midi/midi2.yaml
+    uv run esphome compile examples/midi2.yaml
 fi
 
 if [ -f "${PIO}" ]; then

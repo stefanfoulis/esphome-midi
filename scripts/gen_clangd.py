@@ -7,7 +7,7 @@ defines for the ESP32C6 target.
 
 Run via:
     uv run python scripts/gen_clangd.py
-    uv run python scripts/gen_clangd.py --idedata midi/.esphome/idedata/midi2.json
+    uv run python scripts/gen_clangd.py --idedata examples/.esphome/idedata/midi2.json
     uv run python scripts/gen_clangd.py --out path/to/.clangd
 """
 import argparse
@@ -77,7 +77,7 @@ def generate(idedata_path: Path, out_path: Path) -> None:
     if not idedata_path.exists():
         sys.exit(
             f"ERROR: idedata not found at {idedata_path}\n"
-            "Run first: uv run esphome compile midi/midi2.yaml"
+            "Run first: uv run esphome compile examples/midi2.yaml"
         )
 
     with open(idedata_path) as f:
@@ -101,7 +101,7 @@ def generate(idedata_path: Path, out_path: Path) -> None:
 
     lines: list[str] = [
         f"# Generated from {idedata_path}",
-        "# Refresh: cd midi/.esphome/build/midi2 && pio run --target compiledb",
+        "# Refresh: cd examples/.esphome/build/midi2 && pio run --target compiledb",
         "#   then: uv run python scripts/gen_clangd.py",
         "",
         "CompileFlags:",
@@ -156,7 +156,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
         "--idedata",
-        default="midi/.esphome/idedata/midi2.json",
+        default="examples/.esphome/idedata/midi2.json",
         help="Path to the PlatformIO idedata JSON (default: %(default)s)",
     )
     ap.add_argument(
