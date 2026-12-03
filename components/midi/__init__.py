@@ -22,7 +22,8 @@ def validate_channel(value):
     return value  # store 1-indexed; C++ uses 0 for OMNI, 1-16 for specific
 
 
-CONFIG_SCHEMA = (
+# Home Assistant action requests use ProgmemStringRef fields since 2026.11.0.
+CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(MidiComponent),
@@ -33,8 +34,8 @@ CONFIG_SCHEMA = (
                 CONF_PUBLISH_THROTTLE, default="50ms"
             ): cv.positive_time_period_milliseconds,
         }
-    )
-    .extend(cv.COMPONENT_SCHEMA)
+    ).extend(cv.COMPONENT_SCHEMA),
+    cv.require_esphome_version(2026, 11, 0),
 )
 
 # MIDI is fixed at 31250 baud, 8N1.
