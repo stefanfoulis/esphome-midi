@@ -420,6 +420,12 @@ switch:
     control_change: 114
     channel: 1
 
+binary_sensor:
+  - platform: midi
+    midi_id: midi_bus
+    type: echo
+    name: "MIDI Echo"
+
 # Manual resync: force-push every control's current value to the device.
 # Use after the Behringer is power-cycled while the ESP stayed up.
 button:

@@ -46,9 +46,13 @@ target_link_libraries(test_sync_engine midi_component GTest::gtest_main)
 add_executable(test_group_membership test_group_membership.cpp)
 target_link_libraries(test_group_membership midi_component GTest::gtest_main)
 
+add_executable(test_echo_probe test_echo_probe.cpp)
+target_link_libraries(test_echo_probe midi_component GTest::gtest_main)
+
 include(GoogleTest)
 gtest_discover_tests(test_midi_parser)
 gtest_discover_tests(test_midi_output)
 gtest_discover_tests(test_publish_throttle)
 gtest_discover_tests(test_sync_engine)
 gtest_discover_tests(test_group_membership)
+gtest_discover_tests(test_echo_probe)

@@ -1,7 +1,7 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import binary_sensor
-from esphome.const import CONF_CHANNEL, CONF_ID, CONF_TYPE
+from esphome.const import CONF_CHANNEL, CONF_DEVICE_CLASS, CONF_ID, CONF_TYPE
 
 from .. import midi_ns, MidiComponent, CONF_MIDI_ID
 CONF_NOTE = "note"
@@ -17,6 +17,7 @@ MIDI_BINARY_SENSOR_TYPES = {
     "connection": MidiBinarySensorType.CONNECTION,
     "note": MidiBinarySensorType.NOTE,
     "control_change": MidiBinarySensorType.CONTROL_CHANGE,
+    "echo": MidiBinarySensorType.ECHO,
 }
 
 
@@ -27,6 +28,14 @@ def validate_binary_sensor(config):
         raise cv.Invalid("'note' is not used when type is 'connection'")
     if config[CONF_TYPE] == "control_change" and CONF_CONTROL_CHANGE not in config:
         raise cv.Invalid("'control_change' is required when type is 'control_change'")
+    if config[CONF_TYPE] == "echo" and (CONF_NOTE in config or CONF_CONTROL_CHANGE in config):
+        raise cv.Invalid("'note'/'control_change' are not used when type is 'echo'")
+    # "problem" fits an echo-detected binary sensor; only apply it when the
+    # user hasn't already chosen their own device class. Setting it here (on
+    # the dict to_code receives) is the only hook available: device_class is
+    # baked into a compile-time registry, not a runtime setter.
+    if config[CONF_TYPE] == "echo" and CONF_DEVICE_CLASS not in config:
+        config[CONF_DEVICE_CLASS] = "problem"
     return config
 
 
@@ -47,6 +56,8 @@ CONFIG_SCHEMA = cv.All(
 
 
 async def to_code(config):
+    # The "problem" default device_class for type: echo (set in
+    # validate_binary_sensor) is already in config by the time we get here.
     var = await binary_sensor.new_binary_sensor(config)
 
     paren = await cg.get_variable(config[CONF_MIDI_ID])

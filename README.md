@@ -171,3 +171,47 @@ and MA channel-group assignment. The pure sync logic (`SyncEngine`,
 `group_membership.h`) is host-unit-tested in `tests/`. See `plan.md` ("Part 2")
 and `docs/` for the full design and the deferred motorized-fader snapshot
 reconcile (Phase D).
+
+## Binary sensors (`binary_sensor` platform)
+
+```yaml
+binary_sensor:
+  - platform: midi
+    midi_id: midi_bus
+    type: connection     # default
+    name: "MIDI Connected"
+  - platform: midi
+    midi_id: midi_bus
+    type: note
+    note: 36
+    name: "Pad 1"
+  - platform: midi
+    midi_id: midi_bus
+    type: control_change
+    control_change: 65
+    name: "Footswitch"
+  - platform: midi
+    midi_id: midi_bus
+    type: echo
+    name: "MIDI Echo"
+```
+
+- `connection` (default): on while active sensing (0xFE) is being received
+  within `active_sensing_timeout`.
+- `note`: on for Note On with velocity > 0, off for Note Off or a Note On with
+  velocity 0.
+- `control_change`: on while the matching CC's value is >= 64 (handles a
+  momentary 127/0 button such as an encoder push).
+- `echo`: on while the device detects its own MIDI output looping back on its
+  input — a BCF2000/BCR2000 global merge mode (S-1..S-3), a MIDI thru box, or
+  wiring crosstalk all cause this. Detection is active, not mode-guessing: the
+  device periodically sends an otherwise-unused probe CC and watches for it to
+  come back. Defaults to `device_class: problem`.
+
+  **While `echo` is on, all output to the surface (CC/note/program
+  change/SysEx, including BCL programming) is muted** — every value from HA
+  would otherwise bounce straight back as if the user moved the control,
+  flooding the API and crashing the device. Output resumes automatically, with
+  a full `resync()`, once two consecutive probes come back clean. On a
+  BCF2000/BCR2000 the fix is to leave global mode S-4 (merge off) and wire
+  only MIDI OUT A back to the device's MIDI IN.

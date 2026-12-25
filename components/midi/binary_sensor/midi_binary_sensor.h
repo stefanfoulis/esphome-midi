@@ -11,6 +11,7 @@ enum MidiBinarySensorType : uint8_t {
   CONNECTION = 0,  // tracks active sensing timeout
   NOTE = 1,        // note on/off → true/false
   CONTROL_CHANGE = 2,  // CC matching cc_; value >= 64 -> on
+  ECHO = 3,        // tracks MidiComponent's echo probe ("problem" entity)
 };
 
 /// ESPHome binary sensor driven by MIDI events.
@@ -21,6 +22,8 @@ enum MidiBinarySensorType : uint8_t {
 ///   Note On with velocity 0.
 /// - CONTROL_CHANGE type: true when the matching CC's value >= 64 (handles a
 ///   momentary 127/0 button such as an encoder push).
+/// - ECHO type: true while MidiComponent's echo probe detects our own output
+///   looping back on the input (output to the surface is muted meanwhile).
 class MidiBinarySensor : public binary_sensor::BinarySensor, public MidiMessageListener, public MidiConnectionListener {
  public:
   void set_sensor_type(MidiBinarySensorType type) { this->sensor_type_ = type; }
@@ -32,6 +35,13 @@ class MidiBinarySensor : public binary_sensor::BinarySensor, public MidiMessageL
   void on_connection(bool connected) override {
     if (this->sensor_type_ == CONNECTION) {
       this->publish_state(connected);
+    }
+  }
+
+  /// Called by MidiComponent when the echo probe's result changes.
+  void on_echo(bool echo) override {
+    if (this->sensor_type_ == ECHO) {
+      this->publish_state(echo);
     }
   }
 

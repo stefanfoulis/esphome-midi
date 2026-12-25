@@ -35,6 +35,40 @@ void MidiComponent::loop() {
     }
   }
 
+  // Echo probe: skip entirely during a BCL suppress window — a probe sent
+  // then would have its reply swallowed by the same suppression, so it would
+  // never resolve until the window lifts anyway.
+  if (!this->suppress_until_ms_ || now >= this->suppress_until_ms_) {
+    uint8_t nonce;
+    if (this->echo_probe_.poll(now, nonce)) {
+      // Raw TX: the probe must reach the surface even while output is muted
+      // by a prior echo detection — it is how we learn the echo has cleared.
+      auto bytes = encode_control_change(EchoProbe::PROBE_CHANNEL - 1, EchoProbe::PROBE_CONTROLLER, nonce);
+      this->write_array(bytes.data(), bytes.size());
+    }
+    if (this->echo_probe_.take_changed()) {
+      const bool echo = this->echo_probe_.detected();
+      // Resync only when leaving the muted state: the surface missed every
+      // update while muted. The first clean result after boot needs none.
+      const bool was_muted = this->echo_muted_;
+      this->echo_muted_ = echo;
+      if (echo) {
+        ESP_LOGW(TAG,
+                 "MIDI output is echoed back to the input: the surface merges MIDI IN into its "
+                 "output. BCF2000/BCR2000: set global mode S-4 (EDIT+STORE, encoder 1, EXIT) and "
+                 "connect MIDI OUT A. Output to the surface is muted until the echo stops.");
+        this->status_set_warning("MIDI output echoed back to input");
+      } else if (was_muted) {
+        ESP_LOGI(TAG, "MIDI echo cleared — resuming output and resyncing the surface");
+        this->status_clear_warning();
+      }
+      for (auto *listener : this->connection_listeners_)
+        listener->on_echo(echo);
+      if (was_muted && !echo)
+        this->resync();
+    }
+  }
+
   // Flush throttled (trailing/resting) publishes for every entity.
   for (auto *listener : this->message_listeners_)
     listener->loop_publish(now);
@@ -50,32 +84,48 @@ void MidiComponent::dump_config() {
   if (this->active_sensing_timeout_ms_ > 0) {
     ESP_LOGCONFIG(TAG, "  Active sensing timeout: %ums", this->active_sensing_timeout_ms_);
   }
+  ESP_LOGCONFIG(TAG, "  Echo probe: CC %u on channel %u, every %us clean / %us while echoed",
+                EchoProbe::PROBE_CONTROLLER, EchoProbe::PROBE_CHANNEL,
+                static_cast<unsigned>(EchoProbe::CLEAN_INTERVAL_MS / 1000),
+                static_cast<unsigned>(EchoProbe::ECHO_INTERVAL_MS / 1000));
+}
+
+void MidiComponent::write_midi_(const uint8_t *data, size_t len) {
+  // All device-bound entity/BCL traffic funnels through here: while an echo
+  // is detected, writing would only feed the loop that is flooding the HA
+  // API, so every one of these sends is dropped until the probe clears.
+  if (this->echo_probe_.detected())
+    return;
+  this->write_array(data, len);
 }
 
 void MidiComponent::send_control_change(uint8_t channel, uint8_t controller, uint8_t value) {
   auto bytes = encode_control_change(channel - 1, controller, value);
-  this->write_array(bytes.data(), bytes.size());
+  this->write_midi_(bytes.data(), bytes.size());
 }
 
 void MidiComponent::send_note_on(uint8_t channel, uint8_t note, uint8_t velocity) {
   auto bytes = encode_note_on(channel - 1, note, velocity);
-  this->write_array(bytes.data(), bytes.size());
+  this->write_midi_(bytes.data(), bytes.size());
 }
 
 void MidiComponent::send_note_off(uint8_t channel, uint8_t note, uint8_t velocity) {
   auto bytes = encode_note_off(channel - 1, note, velocity);
-  this->write_array(bytes.data(), bytes.size());
+  this->write_midi_(bytes.data(), bytes.size());
 }
 
 void MidiComponent::send_program_change(uint8_t channel, uint8_t program) {
   auto bytes = encode_program_change(channel - 1, program);
-  this->write_array(bytes.data(), bytes.size());
+  this->write_midi_(bytes.data(), bytes.size());
 }
 
 void MidiComponent::send_sysex(const std::vector<uint8_t> &data) {
-  this->write_byte(0xF0);
-  this->write_array(data.data(), data.size());
-  this->write_byte(0xF7);
+  std::vector<uint8_t> frame;
+  frame.reserve(data.size() + 2);
+  frame.push_back(0xF0);
+  frame.insert(frame.end(), data.begin(), data.end());
+  frame.push_back(0xF7);
+  this->write_midi_(frame.data(), frame.size());
 }
 
 static std::vector<uint8_t> bcl_frame(uint16_t idx, const char *text) {
@@ -88,6 +138,11 @@ static std::vector<uint8_t> bcl_frame(uint16_t idx, const char *text) {
 }
 
 void MidiComponent::send_bcl_preset() {
+  if (this->echo_probe_.detected()) {
+    ESP_LOGW(TAG, "Refusing to program the surface: output currently echoes back to the input");
+    return;
+  }
+
   // HA control layout — mirrors bcl_upload.py scheme_bcl().
   // Channel 1, one encoder group, faders motor-driven.
   static const char *lines[] = {
@@ -218,6 +273,12 @@ void MidiComponent::dispatch_(const MidiMessage &msg) {
   if (static_cast<uint8_t>(msg.type) >= 0xF8) {
     return;  // ignore other real-time for now
   }
+
+  // Echo probe: CC(channel 16, controller 119) round-trips are our own probe
+  // traffic reflected back by the surface, never a user interaction — consume
+  // unconditionally before the channel filter so they never reach an entity.
+  if (this->echo_probe_.on_message(msg, millis()))
+    return;
 
   // Channel filter.
   if (!this->channel_matches_(msg.channel)) {

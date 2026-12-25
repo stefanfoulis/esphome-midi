@@ -5,6 +5,7 @@
 
 #include "esphome/core/component.h"
 #include "esphome/components/uart/uart.h"
+#include "echo_probe.h"
 #include "midi_parser.h"
 
 namespace esphome::midi {
@@ -34,6 +35,10 @@ class MidiMessageListener {
 class MidiConnectionListener {
  public:
   virtual void on_connection(bool connected) = 0;
+  // Echo-probe transition: true when our own output is detected coming back
+  // on the input (output is muted until this clears). Default no-op since
+  // most listeners only care about connection state.
+  virtual void on_echo(bool echo) {}
 };
 
 class MidiComponent : public Component, public uart::UARTDevice {
@@ -76,6 +81,10 @@ class MidiComponent : public Component, public uart::UARTDevice {
   void send_bcl_preset();
   void suppress_incoming_ms(uint32_t ms) { suppress_until_ms_ = millis() + ms; }
 
+  /// true while an echo probe has detected our own output looping back on
+  /// the input; all output to the surface is muted until it clears.
+  bool echo_detected() const { return this->echo_probe_.detected(); }
+
   // Group-matrix coordination: broadcast "another button took over `member`"
   // to every listener except the presser (see
   // MidiMessageListener::cancel_group_command). Receivers drop their deferred
@@ -97,8 +106,14 @@ class MidiComponent : public Component, public uart::UARTDevice {
   void dispatch_(const MidiMessage &msg);
   void set_connected_(bool connected);
   bool channel_matches_(uint8_t msg_channel) const;
+  // Single gate for every output write: drops the bytes while the echo probe
+  // has detected our own output looping back, so a feedback loop stays quiet
+  // instead of flooding the HA API with device-driven updates.
+  void write_midi_(const uint8_t *data, size_t len);
 
   MidiParser parser_;
+  EchoProbe echo_probe_;
+  bool echo_muted_{false};
 
   uint8_t channel_{0};               // 0 = OMNI
   uint32_t active_sensing_timeout_ms_{0};
