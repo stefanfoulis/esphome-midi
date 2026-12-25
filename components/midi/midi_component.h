@@ -74,6 +74,7 @@ class MidiComponent : public Component, public uart::UARTDevice {
   void send_program_change(uint8_t channel, uint8_t program);
   void send_sysex(const std::vector<uint8_t> &data);
   void send_bcl_preset();
+  void suppress_incoming_ms(uint32_t ms) { suppress_until_ms_ = millis() + ms; }
 
   // Group-matrix coordination: broadcast "another button took over `member`"
   // to every listener except the presser (see
@@ -104,6 +105,7 @@ class MidiComponent : public Component, public uart::UARTDevice {
   uint32_t last_active_sensing_ms_{0};
   bool connected_{false};
   uint32_t publish_throttle_ms_{50};
+  uint32_t suppress_until_ms_{0};
 
   std::vector<MidiMessageListener *> message_listeners_;
   std::vector<MidiConnectionListener *> connection_listeners_;

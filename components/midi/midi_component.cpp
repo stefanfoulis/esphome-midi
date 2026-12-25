@@ -1,4 +1,6 @@
 #include "midi_component.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "midi_output.h"
 #include "esphome/core/log.h"
 
@@ -148,12 +150,31 @@ void MidiComponent::send_bcl_preset() {
     "$end",
     nullptr,
   };
-  ESP_LOGI("midi", "Sending BCL preset to BCF2000...");
-  for (uint16_t i = 0; lines[i] != nullptr; i++) {
-    this->send_sysex(bcl_frame(i, lines[i]));
-    delay(25);  // BCF2000 needs ~20ms between frames
-  }
-  ESP_LOGI("midi", "BCL preset sent (%u lines)", (unsigned)(sizeof(lines) / sizeof(lines[0]) - 1));
+  // Count lines
+  uint16_t n = 0;
+  while (lines[n] != nullptr) n++;
+
+  ESP_LOGI("midi", "Sending BCL preset to BCF2000 (%u lines)...", n);
+
+  // Suppress incoming dispatch for the duration of the send + 2s for .init flood.
+  this->suppress_incoming_ms(n * 25 + 2000);
+
+  // Run in a FreeRTOS task so the main loop (WiFi, API, watchdog) stays alive
+  // during the ~3.5s blocking send. We capture `this` and the static `lines`
+  // pointer — both outlive the task.
+  struct Args { MidiComponent *self; const char **lines; uint16_t n; };
+  auto *args = new Args{this, lines, n};
+
+  xTaskCreate([](void *pv) {
+    auto *a = static_cast<Args *>(pv);
+    for (uint16_t i = 0; i < a->n; i++) {
+      a->self->send_sysex(bcl_frame(i, a->lines[i]));
+      vTaskDelay(pdMS_TO_TICKS(25));  // 25ms between frames, yields to scheduler
+    }
+    ESP_LOGI("midi", "BCL preset sent (%u lines)", a->n);
+    delete a;
+    vTaskDelete(nullptr);
+  }, "bcl_upload", 4096, args, 1, nullptr);
 }
 
 void MidiComponent::resync() {
@@ -179,6 +200,10 @@ void MidiComponent::set_connected_(bool connected) {
 }
 
 void MidiComponent::dispatch_(const MidiMessage &msg) {
+  // Suppress incoming messages for a window after BCL send to absorb .init flood.
+  if (this->suppress_until_ms_ && millis() < this->suppress_until_ms_)
+    return;
+
   // Active sensing — update connection state regardless of channel filter.
   if (msg.type == MidiMessageType::ACTIVE_SENSING) {
     this->last_active_sensing_ms_ = millis();
