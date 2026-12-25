@@ -174,7 +174,7 @@ void MidiComponent::send_bcl_preset() {
     ESP_LOGI("midi", "BCL preset sent (%u lines)", a->n);
     delete a;
     vTaskDelete(nullptr);
-  }, "bcl_upload", 4096, args, 1, nullptr);
+  }, "bcl_upload", 4096, args, 0, nullptr);
 }
 
 void MidiComponent::resync() {
