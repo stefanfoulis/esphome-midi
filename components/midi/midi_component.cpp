@@ -1,7 +1,9 @@
 #include "midi_component.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "ha_actions.h"
 #include "midi_output.h"
+#include "esphome/core/application.h"
 #include "esphome/core/log.h"
 
 namespace esphome::midi {
@@ -60,7 +62,7 @@ void MidiComponent::loop() {
         this->status_set_warning("MIDI output echoed back to input");
       } else if (was_muted) {
         ESP_LOGI(TAG, "MIDI echo cleared — resuming output and resyncing the surface");
-        this->status_clear_warning();
+        this->update_status_warning_();
       }
       for (auto *listener : this->connection_listeners_)
         listener->on_echo(echo);
@@ -68,6 +70,35 @@ void MidiComponent::loop() {
         this->resync();
     }
   }
+
+#ifdef USE_API_HOMEASSISTANT_ACTION_RESPONSES
+  // Whether HA accepts this device's actions at all — independent of the
+  // echo probe above, and only meaningful once a sync entity has sent one.
+  // is_connected(true) = a client with a state subscription: a plain
+  // `esphome logs` viewer does not have one, only HA (or an equivalent
+  // client) does — the same definition ha_actions.h uses to decide when to
+  // mark an action, so both sides of ActionCheck agree on "connected".
+  ha_action_check().poll(now, api::global_api_server != nullptr && api::global_api_server->is_connected(true));
+  if (ha_action_check().take_changed()) {
+    const bool blocked = ha_action_check().blocked();
+    if (blocked) {
+      ESP_LOGW(TAG,
+               "Home Assistant rejects this device's actions, so the surface cannot control HA. Enable: Settings → "
+               "Devices & services → ESPHome → %s → Configure → 'Allow the device to perform Home Assistant "
+               "actions'.",
+               App.get_friendly_name().c_str());
+    } else {
+      ESP_LOGI(TAG, "Home Assistant now accepts this device's actions");
+    }
+    this->actions_blocked_ = blocked;
+    if (blocked)
+      this->status_set_warning("Home Assistant rejects this device's actions");
+    else
+      this->update_status_warning_();
+    for (auto *listener : this->connection_listeners_)
+      listener->on_actions_blocked(blocked);
+  }
+#endif  // USE_API_HOMEASSISTANT_ACTION_RESPONSES
 
   // Flush throttled (trailing/resting) publishes for every entity.
   for (auto *listener : this->message_listeners_)
@@ -88,6 +119,14 @@ void MidiComponent::dump_config() {
                 EchoProbe::PROBE_CONTROLLER, EchoProbe::PROBE_CHANNEL,
                 static_cast<unsigned>(EchoProbe::CLEAN_INTERVAL_MS / 1000),
                 static_cast<unsigned>(EchoProbe::ECHO_INTERVAL_MS / 1000));
+}
+
+void MidiComponent::update_status_warning_() {
+  // Each condition raises its own warning via status_set_warning() when it is
+  // detected; this is the only path that clears it, and only once neither
+  // condition still wants it set, so one cannot stomp on the other's warning.
+  if (!this->echo_muted_ && !this->actions_blocked_)
+    this->status_clear_warning();
 }
 
 void MidiComponent::write_midi_(const uint8_t *data, size_t len) {

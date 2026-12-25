@@ -18,6 +18,7 @@ MIDI_BINARY_SENSOR_TYPES = {
     "note": MidiBinarySensorType.NOTE,
     "control_change": MidiBinarySensorType.CONTROL_CHANGE,
     "echo": MidiBinarySensorType.ECHO,
+    "actions_blocked": MidiBinarySensorType.ACTIONS_BLOCKED,
 }
 
 
@@ -30,11 +31,14 @@ def validate_binary_sensor(config):
         raise cv.Invalid("'control_change' is required when type is 'control_change'")
     if config[CONF_TYPE] == "echo" and (CONF_NOTE in config or CONF_CONTROL_CHANGE in config):
         raise cv.Invalid("'note'/'control_change' are not used when type is 'echo'")
-    # "problem" fits an echo-detected binary sensor; only apply it when the
-    # user hasn't already chosen their own device class. Setting it here (on
-    # the dict to_code receives) is the only hook available: device_class is
-    # baked into a compile-time registry, not a runtime setter.
-    if config[CONF_TYPE] == "echo" and CONF_DEVICE_CLASS not in config:
+    if config[CONF_TYPE] == "actions_blocked" and (CONF_NOTE in config or CONF_CONTROL_CHANGE in config):
+        raise cv.Invalid("'note'/'control_change' are not used when type is 'actions_blocked'")
+    # "problem" fits an echo-detected / actions-blocked binary sensor; only
+    # apply it when the user hasn't already chosen their own device class.
+    # Setting it here (on the dict to_code receives) is the only hook
+    # available: device_class is baked into a compile-time registry, not a
+    # runtime setter.
+    if config[CONF_TYPE] in ("echo", "actions_blocked") and CONF_DEVICE_CLASS not in config:
         config[CONF_DEVICE_CLASS] = "problem"
     return config
 

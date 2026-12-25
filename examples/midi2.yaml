@@ -425,6 +425,10 @@ binary_sensor:
     midi_id: midi_bus
     type: echo
     name: "MIDI Echo"
+  - platform: midi
+    midi_id: midi_bus
+    type: actions_blocked
+    name: "HA Actions Blocked"
 
 # Manual resync: force-push every control's current value to the device.
 # Use after the Behringer is power-cycled while the ESP stayed up.

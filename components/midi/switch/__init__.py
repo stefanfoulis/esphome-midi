@@ -87,6 +87,9 @@ async def to_code(config):
         sync = config[CONF_SYNC]
         cg.add_define("USE_API_HOMEASSISTANT_STATES")
         cg.add_define("USE_API_HOMEASSISTANT_SERVICES")
+        # Action responses let ActionCheck (action_check.h) tell whether HA
+        # actually accepts this device's actions (see ha_actions.h).
+        cg.add_define("USE_API_HOMEASSISTANT_ACTION_RESPONSES")
         if CONF_GROUP_LEADER in sync:
             cg.add(var.set_sync_group(sync[CONF_GROUP_LEADER], sync[CONF_GROUP_MEMBER]))
             if sync[CONF_RESUME_ON_JOIN]:

@@ -194,6 +194,10 @@ binary_sensor:
     midi_id: midi_bus
     type: echo
     name: "MIDI Echo"
+  - platform: midi
+    midi_id: midi_bus
+    type: actions_blocked
+    name: "HA Actions Blocked"
 ```
 
 - `connection` (default): on while active sensing (0xFE) is being received
@@ -215,3 +219,16 @@ binary_sensor:
   a full `resync()`, once two consecutive probes come back clean. On a
   BCF2000/BCR2000 the fix is to leave global mode S-4 (merge off) and wire
   only MIDI OUT A back to the device's MIDI IN.
+- `actions_blocked`: on while Home Assistant is found to be rejecting this
+  device's Home Assistant actions — the per-device "Allow the device to
+  perform Home Assistant actions" option (Settings → Devices & services →
+  ESPHome → the device → Configure) is off. HA otherwise drops every action
+  from a `sync:` entity silently (it only logs an error and files a Repair
+  issue on its side), so without this sensor the surface just looks dead.
+  Detection needs at least one `sync:` entity (number/switch) configured, and
+  only starts once one of them has sent its first action to HA; it then
+  re-checks on every reconnect and, while blocked, about once an hour.
+  Defaults to `device_class: problem`.
+
+  Fix: turn the option on for this device and reload/restart it, or remove
+  `sync:` from every entity if HA control was never intended.

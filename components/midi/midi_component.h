@@ -39,6 +39,10 @@ class MidiConnectionListener {
   // on the input (output is muted until this clears). Default no-op since
   // most listeners only care about connection state.
   virtual void on_echo(bool echo) {}
+  // ActionCheck transition: true when Home Assistant is found to be
+  // rejecting this device's actions (see action_check.h). Default no-op
+  // since most listeners only care about connection state.
+  virtual void on_actions_blocked(bool blocked) {}
 };
 
 class MidiComponent : public Component, public uart::UARTDevice {
@@ -111,9 +115,18 @@ class MidiComponent : public Component, public uart::UARTDevice {
   // instead of flooding the HA API with device-driven updates.
   void write_midi_(const uint8_t *data, size_t len);
 
+  // Single hook for status_set_warning()/status_clear_warning(): the echo
+  // probe and the HA-action check each have their own warning condition, and
+  // one must not clear the LED while the other is still active.
+  void update_status_warning_();
+
   MidiParser parser_;
   EchoProbe echo_probe_;
   bool echo_muted_{false};
+  // Tracks the HA-action check's last published verdict; the check itself is
+  // a single process-wide instance owned by ha_actions.h (action_check.h), so
+  // one verdict covers every sync entity's actions.
+  bool actions_blocked_{false};
 
   uint8_t channel_{0};               // 0 = OMNI
   uint32_t active_sensing_timeout_ms_{0};

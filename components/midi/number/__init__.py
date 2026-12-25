@@ -135,6 +135,9 @@ async def to_code(config):
         # Enable the two API features the sync code paths depend on.
         cg.add_define("USE_API_HOMEASSISTANT_STATES")
         cg.add_define("USE_API_HOMEASSISTANT_SERVICES")
+        # Action responses let ActionCheck (action_check.h) tell whether HA
+        # actually accepts this device's actions (see ha_actions.h).
+        cg.add_define("USE_API_HOMEASSISTANT_ACTION_RESPONSES")
 
         domain = sync[CONF_ENTITY_ID].split(".", 1)[0]
         default_attr, default_target = _DOMAIN_DEFAULTS[domain]

@@ -12,6 +12,7 @@ enum MidiBinarySensorType : uint8_t {
   NOTE = 1,        // note on/off → true/false
   CONTROL_CHANGE = 2,  // CC matching cc_; value >= 64 -> on
   ECHO = 3,        // tracks MidiComponent's echo probe ("problem" entity)
+  ACTIONS_BLOCKED = 4,  // tracks MidiComponent's HA-action check ("problem" entity)
 };
 
 /// ESPHome binary sensor driven by MIDI events.
@@ -24,6 +25,10 @@ enum MidiBinarySensorType : uint8_t {
 ///   momentary 127/0 button such as an encoder push).
 /// - ECHO type: true while MidiComponent's echo probe detects our own output
 ///   looping back on the input (output to the surface is muted meanwhile).
+/// - ACTIONS_BLOCKED type: true while Home Assistant is found to be
+///   rejecting this device's Home Assistant actions (the "Allow the device
+///   to perform Home Assistant actions" option is off); needs at least one
+///   `sync:` entity to have sent an action for the check to have run.
 class MidiBinarySensor : public binary_sensor::BinarySensor, public MidiMessageListener, public MidiConnectionListener {
  public:
   void set_sensor_type(MidiBinarySensorType type) { this->sensor_type_ = type; }
@@ -42,6 +47,13 @@ class MidiBinarySensor : public binary_sensor::BinarySensor, public MidiMessageL
   void on_echo(bool echo) override {
     if (this->sensor_type_ == ECHO) {
       this->publish_state(echo);
+    }
+  }
+
+  /// Called by MidiComponent when the HA-action check's verdict changes.
+  void on_actions_blocked(bool blocked) override {
+    if (this->sensor_type_ == ACTIONS_BLOCKED) {
+      this->publish_state(blocked);
     }
   }
 
