@@ -70,6 +70,92 @@ void MidiComponent::send_program_change(uint8_t channel, uint8_t program) {
   this->write_array(bytes.data(), bytes.size());
 }
 
+void MidiComponent::send_sysex(const std::vector<uint8_t> &data) {
+  this->write_byte(0xF0);
+  this->write_array(data.data(), data.size());
+  this->write_byte(0xF7);
+}
+
+static std::vector<uint8_t> bcl_frame(uint16_t idx, const char *text) {
+  // F0 00 20 32 7F 14 20 iMSB iLSB <ascii> F7
+  std::vector<uint8_t> b = {0x00, 0x20, 0x32, 0x7F, 0x14, 0x20,
+                             (uint8_t)((idx >> 7) & 0x7F), (uint8_t)(idx & 0x7F)};
+  for (const char *c = text; *c; c++)
+    b.push_back((uint8_t)*c);
+  return b;
+}
+
+void MidiComponent::send_bcl_preset() {
+  // HA control layout — mirrors bcl_upload.py scheme_bcl().
+  // Channel 1, one encoder group, faders motor-driven.
+  static const char *lines[] = {
+    "$rev F1", "$preset", "  .name 'HA Ctrl'", "  .snapshot off",
+    "  .egroups 1", "  .init",
+    // Faders 1-8 → CC 1-8, absolute, motor on
+    "$fader 1", "  .easypar CC 1 1 0 127 absolute", "  .motor on",
+    "$fader 2", "  .easypar CC 1 2 0 127 absolute", "  .motor on",
+    "$fader 3", "  .easypar CC 1 3 0 127 absolute", "  .motor on",
+    "$fader 4", "  .easypar CC 1 4 0 127 absolute", "  .motor on",
+    "$fader 5", "  .easypar CC 1 5 0 127 absolute", "  .motor on",
+    "$fader 6", "  .easypar CC 1 6 0 127 absolute", "  .motor on",
+    "$fader 7", "  .easypar CC 1 7 0 127 absolute", "  .motor on",
+    "$fader 8", "  .easypar CC 1 8 0 127 absolute", "  .motor on",
+    // Encoders 1-8 → CC 11-18, absolute
+    "$encoder 1", "  .easypar CC 1 11 0 127 absolute", "  .showvalue on", "  .mode bar/off",
+    "$encoder 2", "  .easypar CC 1 12 0 127 absolute", "  .showvalue on", "  .mode bar/off",
+    "$encoder 3", "  .easypar CC 1 13 0 127 absolute", "  .showvalue on", "  .mode bar/off",
+    "$encoder 4", "  .easypar CC 1 14 0 127 absolute", "  .showvalue on", "  .mode bar/off",
+    "$encoder 5", "  .easypar CC 1 15 0 127 absolute", "  .showvalue on", "  .mode bar/off",
+    "$encoder 6", "  .easypar CC 1 16 0 127 absolute", "  .showvalue on", "  .mode bar/off",
+    "$encoder 7", "  .easypar CC 1 17 0 127 absolute", "  .showvalue on", "  .mode bar/off",
+    "$encoder 8", "  .easypar CC 1 18 0 127 absolute", "  .showvalue on", "  .mode bar/off",
+    // Encoder pushes 1-8 → CC 51-58, toggleon
+    "$button 1", "  .easypar CC 1 51 127 0 toggleon", "  .default 0",
+    "$button 2", "  .easypar CC 1 52 127 0 toggleon", "  .default 0",
+    "$button 3", "  .easypar CC 1 53 127 0 toggleon", "  .default 0",
+    "$button 4", "  .easypar CC 1 54 127 0 toggleon", "  .default 0",
+    "$button 5", "  .easypar CC 1 55 127 0 toggleon", "  .default 0",
+    "$button 6", "  .easypar CC 1 56 127 0 toggleon", "  .default 0",
+    "$button 7", "  .easypar CC 1 57 127 0 toggleon", "  .default 0",
+    "$button 8", "  .easypar CC 1 58 127 0 toggleon", "  .default 0",
+    // Button rows 1+2 (buttons 33-48) → CC 91-106
+    "$button 33", "  .easypar CC 1 91 127 0 toggleon", "  .default 0",
+    "$button 34", "  .easypar CC 1 92 127 0 toggleon", "  .default 0",
+    "$button 35", "  .easypar CC 1 93 127 0 toggleon", "  .default 0",
+    "$button 36", "  .easypar CC 1 94 127 0 toggleon", "  .default 0",
+    "$button 37", "  .easypar CC 1 95 127 0 toggleon", "  .default 0",
+    "$button 38", "  .easypar CC 1 96 127 0 toggleon", "  .default 0",
+    "$button 39", "  .easypar CC 1 97 127 0 toggleon", "  .default 0",
+    "$button 40", "  .easypar CC 1 98 127 0 toggleon", "  .default 0",
+    "$button 41", "  .easypar CC 1 99 127 0 toggleon", "  .default 0",
+    "$button 42", "  .easypar CC 1 100 127 0 toggleon", "  .default 0",
+    "$button 43", "  .easypar CC 1 101 127 0 toggleon", "  .default 0",
+    "$button 44", "  .easypar CC 1 102 127 0 toggleon", "  .default 0",
+    "$button 45", "  .easypar CC 1 103 127 0 toggleon", "  .default 0",
+    "$button 46", "  .easypar CC 1 104 127 0 toggleon", "  .default 0",
+    "$button 47", "  .easypar CC 1 105 127 0 toggleon", "  .default 0",
+    "$button 48", "  .easypar CC 1 106 127 0 toggleon", "  .default 0",
+    // Bottom-right cluster (buttons 49-52) → CC 107-110
+    "$button 49", "  .easypar CC 1 107 127 0 toggleon", "  .default 0",
+    "$button 50", "  .easypar CC 1 108 127 0 toggleon", "  .default 0",
+    "$button 51", "  .easypar CC 1 109 127 0 toggleon", "  .default 0",
+    "$button 52", "  .easypar CC 1 110 127 0 toggleon", "  .default 0",
+    // Freed ENCODER GROUPS keys (buttons 57-60) → CC 111-114
+    "$button 57", "  .easypar CC 1 111 127 0 toggleon", "  .default 0",
+    "$button 58", "  .easypar CC 1 112 127 0 toggleon", "  .default 0",
+    "$button 59", "  .easypar CC 1 113 127 0 toggleon", "  .default 0",
+    "$button 60", "  .easypar CC 1 114 127 0 toggleon", "  .default 0",
+    "$end",
+    nullptr,
+  };
+  ESP_LOGI("midi", "Sending BCL preset to BCF2000...");
+  for (uint16_t i = 0; lines[i] != nullptr; i++) {
+    this->send_sysex(bcl_frame(i, lines[i]));
+    delay(25);  // BCF2000 needs ~20ms between frames
+  }
+  ESP_LOGI("midi", "BCL preset sent (%u lines)", (unsigned)(sizeof(lines) / sizeof(lines[0]) - 1));
+}
+
 void MidiComponent::resync() {
   // Re-emit every output entity's current value; input-only listeners no-op.
   for (auto *listener : this->message_listeners_) {

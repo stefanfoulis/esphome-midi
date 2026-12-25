@@ -72,6 +72,8 @@ class MidiComponent : public Component, public uart::UARTDevice {
   void send_note_on(uint8_t channel, uint8_t note, uint8_t velocity);
   void send_note_off(uint8_t channel, uint8_t note, uint8_t velocity);
   void send_program_change(uint8_t channel, uint8_t program);
+  void send_sysex(const std::vector<uint8_t> &data);
+  void send_bcl_preset();
 
   // Group-matrix coordination: broadcast "another button took over `member`"
   // to every listener except the presser (see
