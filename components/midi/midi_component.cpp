@@ -241,6 +241,11 @@ void MidiComponent::send_bcl_preset() {
     "$button 58", "  .easypar CC 1 112 127 0 toggleon", "  .default 0",
     "$button 59", "  .easypar CC 1 113 127 0 toggleon", "  .default 0",
     "$button 60", "  .easypar CC 1 114 127 0 toggleon", "  .default 0",
+    // Everything above only edits the temporary preset, which the BCF2000
+    // drops at power-off. Saving it as memory preset 1 makes it permanent:
+    // the BCF starts on the preset that was active at switch-off (.startup
+    // defaults to "last"), so it must be on P-1 when switched off.
+    "$store 1",
     "$end",
     nullptr,
   };

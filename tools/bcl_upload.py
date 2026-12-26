@@ -104,7 +104,9 @@ def scheme_bcl() -> list[str]:
         lines += [f"$button {N}", f"  .easypar CC {ch} {58 + N} 127 0 toggleon", "  .default 0"]
     for i, N in enumerate(range(57, 61)):  # freed ENCODER GROUPS keys -> CC 111-114
         lines += [f"$button {N}", f"  .easypar CC {ch} {111 + i} 127 0 toggleon", "  .default 0"]
-    lines.append("$end")
+    # Save the temporary preset as memory preset 1; unsaved edits are lost
+    # when the BCF2000 is switched off.
+    lines += ["$store 1", "$end"]
     return lines
 
 
