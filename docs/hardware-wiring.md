@@ -34,7 +34,8 @@ running.
 BCF "MIDI OUT" socket
   DIN 4 ──[220Ω]──► PC900 pin 1 (Anode)
   DIN 5 ───────────► PC900 pin 2 (Cathode)
-  1N4148 anti-parallel across pins 1↔2 (band/cathode → pin 1)
+  Diode anti-parallel across pins 1↔2 (band/cathode → pin 1),
+  between the 220Ω and the chip. 1N4001 in use; any 1N400x or 1N4148 works.
 
 PC900 (output side, 3.3 V domain)
   pin 6 = Vcc = 3.3 V   (+ 0.1 µF to pin 5, close to the chip)
@@ -43,6 +44,10 @@ PC900 (output side, 3.3 V domain)
                └──[1 kΩ pull-up]──► 3.3 V
   pin 3 = NC
 ```
+
+The 1 kΩ goes on the **pin 4 / D7** node. On pin 5 it would only bridge
+3.3 V to GND, and the link would then run on the ESP's weak internal pull-up
+(enabled on `rx_pin` in the YAML as a backup), which is sensitive to noise.
 
 > **WARNING — these PC900 parts do NOT match the Sharp datasheet pinout.**
 > The output-side pins were found empirically with a diode-mode pin map

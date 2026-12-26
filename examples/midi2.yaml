@@ -33,7 +33,13 @@ external_components:
 uart:
   id: midi_uart
   baud_rate: 31250
-  rx_pin: 17
+  # The opto output only pulls low; the external pull-up to 3.3 V does the
+  # rest. The weak internal pull-up backs it up if that resistor is missing.
+  rx_pin:
+    number: 17
+    mode:
+      input: true
+      pullup: true
   tx_pin: 16
 
 midi:
