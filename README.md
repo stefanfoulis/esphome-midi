@@ -107,6 +107,28 @@ switch:
       entity_id: light.office_ceiling_2_office_ceiling_light
 ```
 
+**Options (`switch` platform, option form):** bind a button to one option of
+an `input_select`/`select` entity — a row of buttons becomes a radio group.
+Press = `select_option` (any press, also on the already lit button, since
+re-selecting the active option is harmless); LED = the entity's state equals
+the option. Because re-selecting the active option changes nothing in HA,
+the firmware re-asserts the last known state to the LED ~1 s after each press,
+so a press that changed nothing cannot leave the LED wrong. Turning the switch
+on in HA selects the option; turning it off does nothing (an option cannot be
+deselected) beyond restoring the LED:
+
+```yaml
+switch:
+  - platform: midi
+    midi_id: midi_bus
+    name: "P2 Dashboard Rooms"
+    control_change: 113
+    channel: 2
+    sync:
+      entity_id: input_select.screens_2_content
+      option: "Rooms"
+```
+
 **Channel matrix (`switch` platform, group form):** bind a button to a
 (player, channel) pair, where the channel is a Music Assistant group player.
 Press = assign the player to that channel (firmware sends `unjoin`, then
@@ -167,10 +189,79 @@ service calls. The `sync:` block requires the `api:` component (validated at
 compile time).
 
 Scope: light entities (on/off + brightness + color temp), media_player volume,
-and MA channel-group assignment. The pure sync logic (`SyncEngine`,
-`group_membership.h`) is host-unit-tested in `tests/`. See `plan.md` ("Part 2")
+MA channel-group assignment, and input_select/select options. The pure sync
+logic (`SyncEngine`, `group_membership.h`) and the surface layout
+(`bcl_layout.h`) are host-unit-tested in `tests/`. See `plan.md` ("Part 2")
 and `docs/` for the full design and the deferred motorized-fader snapshot
 reconcile (Phase D).
+
+## Memory presets (two layouts)
+
+**Program BCF2000** (the `button` in the example config) writes **two memory
+presets** to the surface, plus its power-on behaviour:
+
+| | P1 "HA Ctrl" | P2 "Lights" |
+|---|---|---|
+| MIDI channel | 1 | 2 |
+| Faders 1-8 | CC 1-8, motorized | CC 1-8, motorized |
+| Encoders 1-8 | CC 11-18 | CC 11-18 |
+| Encoder pushes | CC 51-58, latching | CC 51-58, latching |
+| Key rows 1+2 | CC 91-106, latching | CC 91-106, **momentary** |
+| User keys (bottom right) | CC 107-110, latching | CC 107-110, latching |
+| ENCODER GROUPS keys | CC 111-114, latching | CC 111-114, latching |
+
+Both layouts have the same elements on the same CC numbers; the MIDI channel
+is what tells them apart, so a P2 entity is an ordinary `midi` number/switch
+with `channel: 2`. Latching keys (`toggleon`) hold a state and their LED
+mirrors a Home Assistant entity; P2's momentary keys (`toggleoff`) send 127 on
+press and 0 on release, which suits `on_turn_on:` actions rather than states.
+
+Switch layouts with the surface's **PRESET** buttons, or from Home Assistant
+with an `active_preset` select (below). Every preset announces itself —
+**CC 118 on channel 16**, value = preset number — whenever it is selected, so
+the firmware always knows which layout is live. On each switch it pushes every
+entity's state back to the surface, because a memory preset stores no element
+values: the faders still stand where the previous layout left them.
+
+The surface's **power-on preset** is part of the upload (`last used` by
+default, or a fixed preset — see `startup_preset` below). Until the surface
+announces a preset, the active layout is unknown: the firmware learns it from
+the first announcement, not from a guess.
+
+Programming the surface takes about ten seconds (both presets, ~325 BCL
+lines) and input from the surface is ignored for the duration. Preset and
+power-on changes are short chains; while a chain is being sent, another one is
+refused with a warning rather than queued — a chain carries the surface's
+whole state, so two of them must not interleave.
+
+## Preset selects (`select` platform)
+
+```yaml
+select:
+  - platform: midi
+    midi_id: midi_bus
+    type: active_preset           # options[i] = memory preset i+1
+    name: "Active Preset"
+    options: ["Media & Lights", "Lights"]
+  - platform: midi
+    midi_id: midi_bus
+    type: startup_preset          # options[0] = last used, options[i] = preset i
+    name: "Startup Preset"
+    options: ["Last used", "Media & Lights", "Lights"]
+```
+
+- `active_preset`: picking an option switches the surface to that memory
+  preset. The state is **not optimistic** — it follows the surface's
+  announcement, so using the surface's own PRESET buttons moves it too, and it
+  stays empty until the surface has announced a preset. Up to 32 options, one
+  per memory preset.
+- `startup_preset`: the layout the surface comes up in after a power cycle.
+  The first option means "whichever was active when it was switched off"
+  (the surface's own default), every further option is memory preset 1, 2, …
+  A change is written to the surface right away when it is connected, and it
+  is part of every full upload. The value is restored across reboots of the
+  ESP (the surface keeps the setting itself, so a reboot never rewrites it).
+  At least two options.
 
 ## Binary sensors (`binary_sensor` platform)
 

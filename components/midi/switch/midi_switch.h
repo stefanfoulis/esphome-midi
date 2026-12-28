@@ -34,6 +34,15 @@ namespace esphome::midi {
 ///   Follow: LED = `group_member` appears in `group_leader`'s `group_members`
 ///           attribute. Both rows' LEDs converge from MA truth, so switching
 ///           channels needs no cross-button coordination in firmware.
+///
+/// OPTION (`entity_id:` an input_select/select + `option:`): bind the button
+/// to one option of a selector.
+///   Press: select that option, whatever the CC value says — the BCF's
+///          toggleon button sends 0 when it is pressed while lit, and
+///          re-selecting the active option is still a valid press.
+///   Follow: LED = the entity's state equals the option. Re-selecting the
+///          active option changes no state, so the last known truth is
+///          re-asserted to the LED shortly after every press.
 /// Follow-writes never command; the BCF does not echo LED writes.
 class MidiSwitch : public switch_::Switch, public MidiMessageListener {
  public:
@@ -57,6 +66,14 @@ class MidiSwitch : public switch_::Switch, public MidiMessageListener {
     this->sync_group_ = true;
     this->has_sync_ = true;
   }
+  /// Option kind (entity_id is an input_select/select): press selects
+  /// `option` on that entity; the LED follows `state == option`.
+  void set_sync_option(const std::string &entity, const std::string &option) {
+    this->sync_entity_ = entity;
+    this->sync_option_ = option;
+    this->sync_select_ = true;
+    this->has_sync_ = true;
+  }
   /// Group kind: after a join, if the channel is paused (e.g. MA paused it
   /// when its group emptied), send media_player.play — "tuning in wakes the
   /// channel".
@@ -70,6 +87,14 @@ class MidiSwitch : public switch_::Switch, public MidiMessageListener {
   void handle_message(const MidiMessage &msg) override {
     if (msg.type == MidiMessageType::CONTROL_CHANGE && msg.data1 == this->cc_ &&
         msg.channel == this->channel_ - 1) {
+      if (this->sync_select_) {
+        // Any press selects the option; the toggle phase carries no meaning
+        // here. Light the LED right away (the option is about to be the
+        // active one) — the truth re-assert heals it if the call fails.
+        this->command_(true);
+        this->force_apply_(true);
+        return;
+      }
       bool on = msg.data2 >= 64;
       // While a change is in flight the blink writes scramble the BCF's
       // internal toggle phase, so the raw value is meaningless: a press during
@@ -121,7 +146,10 @@ class MidiSwitch : public switch_::Switch, public MidiMessageListener {
     // truth at the deadline, re-arm once (keep blinking — honestly still in
     // flight) and settle at the second deadline regardless.
     if (this->pending_assert_ && static_cast<int32_t>(now_ms - this->pending_assert_at_) >= 0) {
-      const bool fresh = static_cast<int32_t>(this->truth_at_ - this->command_at_) >= 0;
+      // The option kind has no in-flight race to wait out: a selector answers
+      // immediately or not at all, so its assert settles at the first
+      // deadline with whatever truth is known.
+      const bool fresh = this->sync_select_ || static_cast<int32_t>(this->truth_at_ - this->command_at_) >= 0;
       if (!fresh && !this->assert_rearmed_ && this->have_truth_) {
         this->assert_rearmed_ = true;
         this->pending_assert_at_ = now_ms + 2000;
@@ -170,8 +198,10 @@ class MidiSwitch : public switch_::Switch, public MidiMessageListener {
   bool has_sync_{false};
   bool sync_group_{false};
   bool sync_playback_{false};
-  std::string sync_entity_;  // light/media_player entity, or group leader ("channel")
+  bool sync_select_{false};
+  std::string sync_entity_;  // light/media_player/select entity, or group leader ("channel")
   std::string sync_member_;  // group kind: the player this button assigns
+  std::string sync_option_;  // option kind: the option this button selects
   // Hybrid truth inputs (group kind): membership is the slow assignment
   // signal; the two active_queue values form the fast "claimed elsewhere"
   // veto (see group_membership.h::group_led_truth).

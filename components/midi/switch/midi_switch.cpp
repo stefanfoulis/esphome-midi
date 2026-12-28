@@ -23,8 +23,22 @@ static const uint32_t MOVE_JOIN_DELAY_MS = 500;
 // After a press, force-write the last known membership truth to the LED —
 // long enough for the join + MA's group_members echo to land first.
 static const uint32_t TRUTH_ASSERT_DELAY_MS = 2000;
+// Same idea for the option kind, where only the HA round-trip has to fit.
+static const uint32_t OPTION_ASSERT_DELAY_MS = 1000;
 
 void MidiSwitch::write_state(bool state) {
+  if (this->sync_select_) {
+    // HA switching this on selects the option; switching it off means nothing
+    // to a selector (an option cannot be deselected), so that only writes the
+    // known truth back to the LED.
+    if (state) {
+      this->command_(true);
+      this->force_apply_(true);
+    } else {
+      this->force_apply_(this->have_truth_ && this->truth_on_);
+    }
+    return;
+  }
   // A write from HA (UI toggle / automation). Drive the LED + state, and
   // command the bound light / group membership (the switch entity IS the
   // button).
@@ -38,6 +52,17 @@ void MidiSwitch::write_state(bool state) {
 
 void MidiSwitch::command_(bool on) {
 #ifdef USE_API_HOMEASSISTANT_SERVICES
+  if (this->sync_select_) {
+    ha_select_option(this->sync_entity_, this->sync_option_);
+    // Selecting the option that is already active changes no state, so no
+    // follow arrives to correct an LED the press got wrong. Re-assert the
+    // known truth once the call has had time to land.
+    this->command_at_ = millis();
+    this->assert_rearmed_ = false;
+    this->pending_assert_ = true;
+    this->pending_assert_at_ = millis() + OPTION_ASSERT_DELAY_MS;
+    return;
+  }
   if (!this->sync_group_) {
     if (this->sync_playback_) {
       // Play/pause button: the toggleon CC already encodes the desired state.
@@ -134,6 +159,16 @@ void MidiSwitch::force_apply_(bool on) {
 }
 
 void MidiSwitch::on_follow_state_(const std::string &state) {
+  if (this->sync_select_) {
+    // A selector's state is its active option; anything else — including
+    // unavailable/unknown — means this button's option is not active.
+    this->have_truth_ = true;
+    this->truth_on_ = (state == this->sync_option_);
+    this->truth_at_ = millis();
+    this->pending_assert_ = false;  // fresh truth makes the re-assert moot
+    this->apply_follow_(this->truth_on_);
+    return;
+  }
   if (this->sync_playback_) {
     // LED = actively playing. buffering is a transient playing state; paused/
     // idle/off/standby are all "not playing"; unknown/unavailable: no change.
@@ -222,7 +257,11 @@ void MidiSwitch::setup_sync() {
     api::global_api_server->subscribe_home_assistant_state(
         this->sync_entity_, optional<std::string>(),
         [this](StringRef state) { this->on_follow_state_(state.str()); });
-    ESP_LOGCONFIG(TAG, "  Sync: following '%s'", this->sync_entity_.c_str());
+    if (this->sync_select_) {
+      ESP_LOGCONFIG(TAG, "  Sync: following '%s' == '%s'", this->sync_entity_.c_str(), this->sync_option_.c_str());
+    } else {
+      ESP_LOGCONFIG(TAG, "  Sync: following '%s'", this->sync_entity_.c_str());
+    }
   }
 #else
   ESP_LOGW(TAG, "sync requires api: homeassistant_states");

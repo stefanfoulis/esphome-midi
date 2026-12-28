@@ -184,6 +184,23 @@ inline void ha_light_on_off(const std::string &entity, bool on) {
   send_ha_action_(req);
 }
 
+/// <domain>.select_option: pick one option of an input_select/select entity.
+/// Both domains name the action the same way, so it is derived from the
+/// entity_id rather than configured.
+inline void ha_select_option(const std::string &entity, const std::string &option) {
+  const std::string service = entity.substr(0, entity.find('.')) + ".select_option";
+  api::HomeassistantActionRequest req;
+  req.service = ha_str(service);
+  req.data.init(2);
+  auto &kv_e = req.data.emplace_back();
+  kv_e.key = ha_str("entity_id");
+  kv_e.value = ha_str(entity);
+  auto &kv_o = req.data.emplace_back();
+  kv_o.key = ha_str("option");
+  kv_o.value = ha_str(option);
+  send_ha_action_(req);
+}
+
 /// media_player.join: make `member` follow `leader`'s group/stream. HA's
 /// group_members schema ensure_list-wraps a plain string, so no list syntax
 /// is needed.

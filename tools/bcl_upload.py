@@ -9,8 +9,10 @@ amidi invocation and verify the ACK.
 
 Usage:
   bcl_upload.py <port> < bcl_text_file
-  bcl_upload.py <port> --self-test-faders
+  bcl_upload.py <port> --scheme                 # built-in two-preset layout
+  bcl_upload.py <port> --scheme --print         # show it without uploading
 """
+import argparse
 import subprocess
 import sys
 import time
@@ -77,45 +79,100 @@ def upload(port: str, lines: list[str]):
     return ok
 
 
-def scheme_bcl() -> list[str]:
-    """HA control layout, one preset, channel 1, single encoder group.
+def _button(lines: list[str], ch: int, button: int, cc: int, latching: bool):
+    mode = "toggleon" if latching else "toggleoff"
+    lines += [f"$button {button}", f"  .easypar CC {ch} {cc} 127 0 {mode}", "  .default 0"]
+
+
+def preset_bcl(slot: int, ch: int, name: str, momentary_keys: bool) -> list[str]:
+    """One self-contained memory preset, ending in the $store that saves it.
 
     Faders 1-8            -> CC 1-8    (absolute, motor on)
     Encoders 1-8          -> CC 11-18  (absolute; .egroups 1 = no layers)
     Encoder pushes 1-8    -> CC 51-58  (toggleon)
-    Button rows 1+2       -> CC 91-106 (toggleon)
+    Button rows 1+2       -> CC 91-106 (toggleon, or toggleoff when
+                             momentary_keys: 127 on press, 0 on release)
     Bottom-right cluster  -> CC 107-110 (toggleon)
     ENCODER GROUPS keys   -> CC 111-114 (toggleon; freed as buttons 57-60 by
                              .egroups 1 -- see B-Control MIDI Impl. 1.2.9 §13.4)
 
+    `.request on` plus the `.tx` make the preset announce itself (CC 118 on
+    channel 16, value = preset number) whenever it is selected (§13.3/§19.3).
+    Every block repeats all of this: a $preset statement resets all preset
+    settings, so nothing carries over from an earlier block (§11.2).
+
     .init clears every element first, so the old group 2-4 virtual encoders
     (CC 21-48) and pushes (CC 61-88) are gone after upload.
     """
-    ch = 1
-    lines = ["$rev F1", "$preset", "  .name 'HA Ctrl'", "  .snapshot off",
-             "  .egroups 1", "  .init"]
+    lines = ["$preset", f"  .name '{name}'", "  .snapshot off", "  .request on",
+             "  .egroups 1", f"  .tx $BF $76 ${slot:02X}", "  .init"]
     for n in range(1, 9):
         lines += [f"$fader {n}", f"  .easypar CC {ch} {n} 0 127 absolute", "  .motor on"]
     for n in range(1, 9):
         lines += [f"$encoder {n}", f"  .easypar CC {ch} {10 + n} 0 127 absolute", "  .showvalue on", "  .mode bar/off"]
     for n in range(1, 9):  # push encoders (single group) -> CC 51-58
-        lines += [f"$button {n}", f"  .easypar CC {ch} {50 + n} 127 0 toggleon", "  .default 0"]
-    for N in range(33, 53):  # button rows 1+2 (33-48) + bottom-right cluster (49-52) -> CC 91-110
-        lines += [f"$button {N}", f"  .easypar CC {ch} {58 + N} 127 0 toggleon", "  .default 0"]
-    for i, N in enumerate(range(57, 61)):  # freed ENCODER GROUPS keys -> CC 111-114
-        lines += [f"$button {N}", f"  .easypar CC {ch} {111 + i} 127 0 toggleon", "  .default 0"]
-    # Save the temporary preset as memory preset 1; unsaved edits are lost
+        _button(lines, ch, n, 50 + n, True)
+    for N in range(33, 49):  # button rows 1+2 -> CC 91-106
+        _button(lines, ch, N, 58 + N, not momentary_keys)
+    for N in range(49, 53):  # bottom-right cluster -> CC 107-110
+        _button(lines, ch, N, 58 + N, True)
+    for N in range(57, 61):  # freed ENCODER GROUPS keys -> CC 111-114
+        _button(lines, ch, N, 54 + N, True)
+    # Save the temporary preset as a memory preset; unsaved edits are lost
     # when the BCF2000 is switched off.
-    lines += ["$store 1", "$end"]
+    lines.append(f"$store {slot}")
     return lines
 
 
-if __name__ == "__main__":
-    port = sys.argv[1] if len(sys.argv) > 1 else "hw:5,0,0"
-    if len(sys.argv) > 2 and sys.argv[2] == "--scheme":
-        bcl = scheme_bcl()
-    else:
-        bcl = [ln.rstrip("\n") for ln in sys.stdin]
+def scheme_bcl(startup: str = "last") -> list[str]:
+    """The two HA layouts, mirroring the firmware's bcl_layout.h.
+
+    P1 'HA Ctrl' on MIDI channel 1 -- every key latching (toggleon).
+    P2 'Lights'  on MIDI channel 2 -- same elements, but the two key rows are
+       momentary (toggleoff), so they drive actions rather than states.
+
+    `startup` is the power-on preset: "last" (whichever was active at
+    switch-off) or a memory preset number. The chain ends on that preset, or
+    on P1 for "last", so the surface announces where it ended up.
+    """
+    recall = int(startup) if startup != "last" else 1
+    lines = ["$rev F1"]
+    lines += preset_bcl(1, 1, "HA Ctrl", momentary_keys=False)
+    lines += preset_bcl(2, 2, "Lights", momentary_keys=True)
+    lines += ["$global", f"  .startup {startup}", f"$recall {recall}", "$end"]
+    return lines
+
+
+def startup_argument(value: str) -> str:
+    if value == "last":
+        return value
+    preset = int(value)
+    if not 1 <= preset <= 32:
+        raise argparse.ArgumentTypeError("startup must be 'last' or 1..32")
+    return str(preset)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Upload BCL to a BCF2000 over ALSA rawmidi via amidi.",
+    )
+    parser.add_argument("port", nargs="?", default="hw:5,0,0",
+                        help="ALSA rawmidi port (default: hw:5,0,0)")
+    parser.add_argument("--scheme", action="store_true",
+                        help="use the built-in two-preset layout instead of stdin")
+    parser.add_argument("--startup", type=startup_argument, default="last",
+                        help="--scheme power-on preset: 'last' (default) or 1..32")
+    parser.add_argument("--print", dest="print_only", action="store_true",
+                        help="print the BCL and exit without uploading")
+    args = parser.parse_args()
+
+    bcl = scheme_bcl(args.startup) if args.scheme else [ln.rstrip("\n") for ln in sys.stdin]
     print("\n".join(bcl))
+    if args.print_only:
+        return 0
     print("--- uploading ---")
-    sys.exit(0 if upload(port, bcl) else 1)
+    return 0 if upload(args.port, bcl) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

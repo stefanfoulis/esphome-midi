@@ -1,10 +1,12 @@
 #pragma once
 
+#include <atomic>
 #include <string>
 #include <vector>
 
 #include "esphome/core/component.h"
 #include "esphome/components/uart/uart.h"
+#include "bcl_layout.h"
 #include "echo_probe.h"
 #include "midi_parser.h"
 
@@ -30,6 +32,14 @@ class MidiMessageListener {
   // Group-matrix coordination: cancel any deferred join this entity holds for
   // `member` (another button just took over that player). Default no-op.
   virtual void cancel_group_command(const std::string &member) {}
+};
+
+class MidiPresetListener {
+ public:
+  /// The surface is now on memory preset `preset` (1-32). Sent by the surface
+  /// on every selection — its PRESET buttons, a Program Change, or a recall
+  /// from this component (see PRESET_ANNOUNCE_CC in bcl_layout.h).
+  virtual void on_preset_selected(uint8_t preset) = 0;
 };
 
 class MidiConnectionListener {
@@ -75,6 +85,9 @@ class MidiComponent : public Component, public uart::UARTDevice {
   void register_connection_listener(MidiConnectionListener *listener) {
     this->connection_listeners_.push_back(listener);
   }
+  void register_preset_listener(MidiPresetListener *listener) {
+    this->preset_listeners_.push_back(listener);
+  }
 
   // MIDI transmission (UART TX). `channel` is 1–16.
   void send_control_change(uint8_t channel, uint8_t controller, uint8_t value);
@@ -82,8 +95,29 @@ class MidiComponent : public Component, public uart::UARTDevice {
   void send_note_off(uint8_t channel, uint8_t note, uint8_t velocity);
   void send_program_change(uint8_t channel, uint8_t program);
   void send_sysex(const std::vector<uint8_t> &data);
+  /// Program both memory presets, the power-on preset and a closing recall
+  /// into the surface (see bcl_layout.h).
   void send_bcl_preset();
   void suppress_incoming_ms(uint32_t ms) { suppress_until_ms_ = millis() + ms; }
+
+  /// Switch the surface to memory preset `preset` (1-32). The surface's own
+  /// announcement of the new preset is what updates active_preset().
+  void select_preset(uint8_t preset);
+
+  /// Memory preset the surface loads at power-on (0 = the one that was active
+  /// when it was switched off). Remembered for the next full upload and
+  /// written to the surface right away while it is connected.
+  void set_startup_preset(uint8_t preset);
+
+  /// Adopt a startup preset restored from flash: the surface already holds
+  /// this value, so it is only remembered, never sent.
+  void restore_startup_preset(uint8_t preset) { this->startup_preset_ = preset; }
+  uint8_t startup_preset() const { return this->startup_preset_; }
+
+  /// Memory preset the surface is on, 0 while it has not announced one since
+  /// boot. Element values are not part of a memory preset, so every announced
+  /// switch is followed by a resync().
+  uint8_t active_preset() const { return this->active_preset_; }
 
   /// true while an echo probe has detected our own output looping back on
   /// the input; all output to the surface is muted until it clears.
@@ -109,6 +143,15 @@ class MidiComponent : public Component, public uart::UARTDevice {
  protected:
   void dispatch_(const MidiMessage &msg);
   void set_connected_(bool connected);
+  /// Hands a BCL chain to the upload task, which paces it to the surface.
+  /// `adopt_preset` (0 = none) is the preset the chain recalls when its
+  /// announcement cannot be heard, i.e. when the chain suppresses input.
+  /// Returns false, with a warning naming `what`, when the surface cannot be
+  /// programmed right now.
+  bool send_bcl_chain_(std::vector<std::string> &&lines, const char *what, uint32_t suppress_ms,
+                       uint8_t adopt_preset);
+  /// Record, announce and act on the surface having switched preset.
+  void note_preset_selected_(uint8_t preset);
   bool channel_matches_(uint8_t msg_channel) const;
   // Single gate for every output write: drops the bytes while the echo probe
   // has detected our own output looping back, so a feedback loop stays quiet
@@ -135,8 +178,23 @@ class MidiComponent : public Component, public uart::UARTDevice {
   uint32_t publish_throttle_ms_{50};
   uint32_t suppress_until_ms_{0};
 
+  uint8_t active_preset_{0};  // 0 = nothing announced since boot
+  uint8_t startup_preset_{STARTUP_PRESET_LAST};
+
+  // BCL upload. The lines live here so they outlive the sending task; the
+  // task only ever reads them and sets `bcl_sent_` as its last act, so the
+  // loop owns every other transition (and frees the lines).
+  std::vector<std::string> bcl_lines_;
+  std::atomic<bool> bcl_sending_{false};
+  std::atomic<bool> bcl_sent_{false};
+  uint8_t bcl_adopt_preset_{0};
+  // A preset switch announced while the task holds the UART: resyncing then
+  // would interleave CC bytes into a half-written SysEx frame.
+  bool resync_pending_{false};
+
   std::vector<MidiMessageListener *> message_listeners_;
   std::vector<MidiConnectionListener *> connection_listeners_;
+  std::vector<MidiPresetListener *> preset_listeners_;
 };
 
 }  // namespace esphome::midi
