@@ -258,9 +258,9 @@ select:
 - `startup_preset`: the layout the surface comes up in after a power cycle.
   The first option means "whichever was active when it was switched off"
   (the surface's own default), every further option is memory preset 1, 2, …
-  A change is written to the surface right away when it is connected, and it
-  is part of every full upload. The value is restored across reboots of the
-  ESP (the surface keeps the setting itself, so a reboot never rewrites it).
+  A change is written to the surface right away, and it is part of every full
+  upload. The value is restored across reboots of the ESP (the surface keeps
+  the setting itself, so a reboot never rewrites it).
   At least two options.
 
 ## Binary sensors (`binary_sensor` platform)

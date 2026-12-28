@@ -275,15 +275,11 @@ void MidiComponent::set_startup_preset(uint8_t preset) {
     return;
   }
   this->startup_preset_ = preset;
-  const std::string argument = bcl_startup_argument(preset);
-  if (!this->connected_) {
-    // Every full upload carries `.startup`, so the value is not lost — it
-    // just reaches the surface the next time one runs.
-    ESP_LOGI(TAG, "Startup preset %s stored; the surface is not connected, it is written with the next upload",
-             argument.c_str());
-    return;
-  }
-  ESP_LOGI(TAG, "Setting the surface's startup preset to %s", argument.c_str());
+  // Sent unconditionally: `connected_` only tracks Active Sensing, which a
+  // BCF2000 never sends, and a chain costs nothing when nothing listens. Every
+  // full upload carries `.startup` as well, so the value also reaches a
+  // surface that was unplugged while this ran.
+  ESP_LOGI(TAG, "Setting the surface's startup preset to %s", bcl_startup_argument(preset).c_str());
   this->send_bcl_chain_(bcl_startup_lines(preset), "set the startup preset", 0, 0);
 }
 
